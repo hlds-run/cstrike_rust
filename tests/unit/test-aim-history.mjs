@@ -20,8 +20,8 @@ assert.ok(Math.abs(directionAngle([0,179,0],[0,-179,0])-2)<1e-8);
 assert.ok(Math.abs(directionAngle([0,0,0],[10,0,120])-10)<1e-8);
 assert.equal(directionAngle([0,0,0],[0,NaN,0]),null);
 assert.deepEqual(aimSpeedColor(null),[246,248,255]);assert.deepEqual(aimSpeedColor(0),[246,248,255]);
-assert.deepEqual(aimSpeedColor(180),[255,224,121]);assert.deepEqual(aimSpeedColor(540),[255,146,69]);assert.deepEqual(aimSpeedColor(1080),[255,65,57]);assert.deepEqual(aimSpeedColor(2880),[255,65,57]);
-assert.deepEqual(aimSpeedColor(360),[255,185,95]);
+assert.deepEqual(aimSpeedColor(90),[224,255,166]);assert.deepEqual(aimSpeedColor(240),[136,255,80]);assert.deepEqual(aimSpeedColor(430),[67,255,125]);assert.deepEqual(aimSpeedColor(580),[255,104,210]);assert.deepEqual(aimSpeedColor(900),[255,18,40]);assert.deepEqual(aimSpeedColor(2880),[255,18,40]);
+assert.deepEqual(aimSpeedColor(165),[180,255,123]);assert.deepEqual(aimSpeedColor(740),[255,61,125]);
 const marks=[{time:1.04,angles:[0,1.8,0]},{time:1.02,angles:[0,-179,0]},{time:1.01,angles:[0,179,0]}];
 const rates=recordedAimSpeeds(marks,1.04);assert.equal(rates.size,2);assert.ok(Math.abs(rates.get(1.02)-200)<1e-8);assert.ok(rates.get(1.04)>8000);
 const badGap=recordedAimSpeeds([{time:1.2,angles:[0,30,0]},{time:1.0,angles:[0,0,0]}]);assert.equal(badGap.size,0);
@@ -29,11 +29,15 @@ const badSample=recordedAimSpeeds([{time:1.12,angles:[0,30,0]},{time:1.1,angles:
 const duplicate=recordedAimSpeeds([{time:1.01,angles:[0,2,0]},{time:1,angles:[0,50,0]},{time:1,angles:[0,0,0]}]);assert.equal(duplicate.size,1);assert.ok(Math.abs(duplicate.get(1.01)-4800)<1e-8);
 
 const renderFrame={...frame,time:2,aimHistory:{slot:1,rows:[row(1.82,[0,0,0]),row(1.86,[0,1,0]),row(1.9,[0,8,0]),row(1.94,[0,30,0]),row(1.948,[0,40,0])]}};
-const colorCtx={save(){},restore(){},clip(){},beginPath(){},moveTo(){},lineTo(){},arc(){},stroke(){},fill(){}};
+const strokes=[];const colorCtx={save(){},restore(){},clip(){},beginPath(){},moveTo(){},lineTo(){},arc(){},stroke(){strokes.push({width:this.lineWidth,color:this.strokeStyle});},fill(){}};
 const mockCanvas={dataset:{},width:1200,height:800,clientWidth:1200,getContext:()=>colorCtx};
 drawAimHistory(mockCanvas,renderFrame,{...camera,angles:[0,12,0]},1,500);
 const rendered=JSON.parse(mockCanvas.dataset.aimHistorySpeeds);
 assert.ok(rendered.some(x=>x.rate===25));assert.ok(rendered.some(x=>x.rate===175));assert.ok(rendered.some(x=>x.rate===550));assert.ok(rendered.some(x=>x.rate===1250));assert.equal(rendered.at(-1).rate,null,'presented endpoint is not a recorded velocity interval');
 for(const point of rendered.filter(p=>p.rate!==null))assert.deepEqual(point.rgb,aimSpeedColor(point.rate));
+assert.equal(strokes.length,rendered.length*2);
+assert(strokes.every(p=>p.width<=1.5));
+for(let i=0;i<strokes.length;i+=2){assert(strokes[i].color.startsWith("rgba(8,12,16,"));assert(strokes[i].width>strokes[i+1].width);}
+
 clearAimHistoryData(mockCanvas);assert.equal(mockCanvas.dataset.aimHistorySpeeds,undefined);
 console.log('PASS continuous fixed speed palette, shortest angles, true sample-time deltas, no invalid-gap or presented-endpoint inference');

@@ -31,5 +31,15 @@ git -C "$dest" checkout --quiet --detach FETCH_HEAD
 test "$(git -C "$dest" rev-parse HEAD)" = "$revision"
 git -C "$dest" apply --check --unidiff-zero "$repo/patches/engine.patch"
 git -C "$dest" apply --unidiff-zero "$repo/patches/engine.patch"
+# Copy our own engine adapter files separately; do not overwrite a file that
+# upstream gained in a future version without explicit conflict resolution.
+while IFS= read -r -d '' file; do
+  relative="${file#"$repo/src/engine/"}"
+  if [[ -e "$dest/$relative" ]]; then
+    echo "Engine overlay collides with upstream file: $relative" >&2; exit 1
+  fi
+  mkdir -p "$(dirname "$dest/$relative")"
+  cp -p "$file" "$dest/$relative"
+done < <(find "$repo/src/engine" -type f -print0)
 
 node "$repo/scripts/browser-layout.mjs" stage "$repo" "$dest"

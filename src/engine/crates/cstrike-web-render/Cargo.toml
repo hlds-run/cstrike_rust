@@ -1,0 +1,34 @@
+[package]
+name = "cstrike-web-render"
+description = "Browser canvas adapter for the upstream wgpu GoldSrc renderer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+webgl-fallback = ["wgpu/webgl"]
+
+[dependencies]
+gs-effects.workspace = true
+gs-formats.workspace = true
+gs-assets.workspace = true
+gs-render.workspace = true
+gs-studio.workspace = true
+gs-world.workspace = true
+glam.workspace = true
+md-5.workspace = true
+wgpu.workspace = true
+image = { workspace = true, features = ["tga", "bmp"] }
+serde_json = "1.0"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+console_error_panic_hook = "0.1"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas"] }
+
+[lints]
+workspace = true
