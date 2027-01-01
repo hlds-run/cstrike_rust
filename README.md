@@ -1,7 +1,14 @@
-# GoldSrc Replay Lab (experimental)
+# Replay Lab
 
 An independent browser adapter for [moondev10/cstrike_rust](https://github.com/moondev10/cstrike_rust),
 pinned at `1a5d346ad94e904e6411af10c9c466e40eaab69a`. Upstream copyright and MIT license are preserved.
+
+Replay Lab is maintained in [hlds-run/cstrike_rust](https://github.com/hlds-run/cstrike_rust).
+The public site remains [hlds-run.github.io/cstrike_rust/](https://hlds-run.github.io/cstrike_rust/).
+The independent history was extracted from the original public Pages directory,
+preserving the 108 project commits, original author/committer timestamps and
+upstream attribution. The initial browser-port commit dates to November 14, 2026.
+The old repository retains its original commit history.
 
 ## Interface philosophy
 
@@ -175,7 +182,9 @@ commands are executed. Browser audio starts only after a user gesture.
 
 ## Reproduce the build
 
-Clone upstream at the pinned commit, apply `source.patch` with
+Run `./scripts/materialize-source.sh /path/to/worktree` to reconstruct the
+pinned source tree from the patch without editing the existing checkout.
+The script refuses to overwrite a nonempty directory. Alternatively, clone upstream at the pinned commit, apply `source.patch` with
 `git apply --unidiff-zero source.patch`, install Rust 1.96 and
 the `wasm32-unknown-unknown` target, plus wasm-bindgen-cli 0.2.130:
 
@@ -197,7 +206,7 @@ Open the development page in a normal browser. No backend is needed for replays.
 ### Deploy a coherent static release
 
 After the above build and renderer split, run
-`node web/package-release.mjs /path/to/pages/cstrike_rust`.
+`node web/package-release.mjs /path/to/cstrike_rust`.
 The packager copies the complete runtime (including decoder, renderer, worker modules,
 styles and icons) into one content-addressed `releases/<id>/` directory and updates
 the stable `index.html`. Relative module and asset URLs stay inside that release;
@@ -206,6 +215,13 @@ and index together. Do not remove older release directories or the legacy flat f
 while cached HTML or open tabs may still need them. Git reuses identical binary blobs;
 the browser downloads only the assets needed by the selected release and renderer.
 The source `web/` directory remains directly servable for development.
+The standalone repository's Pages workflow verifies the active release by
+repackaging its pinned JavaScript, existing compiled WebAssembly and renderer
+parts, runs unit tests and publishes the committed static assets on main.
+The Rust build instructions above rebuild the binaries separately when engine
+code changes; the deployment workflow does not claim to recompile them.
+Old release files, example ZIPs and HD resources retain their existing URLs.
+`./scripts/check-release.sh` performs the same prepublication checks locally.
 
 
 ## Verification
@@ -1020,8 +1036,19 @@ tint, bloom, vignette and grain. The Fit keys button zooms the main timeline to 
 at which one or more channels have keys. Drag an aggregate key to retime all
 keys at that time, or drag an individual diamond to retime just its channel.
 The Path inspector edits the selected key's time, value and outgoing easing
-(Linear, Ease in, Ease out, Ease in out, Hold). Discrete switches and shapes
-are held until the next key. Yaw/roll use the shortest angular path.
+(Smooth, Linear, Ease in, Ease out, Ease in out, Hold). **Smooth** is the
+default for new continuous keys: monotone cubic Hermite interpolation with
+shared tangents gives continuous velocity through interior points, no
+overshoot, and gentle endpoints. Discrete switches and shapes hold until the
+next key. Yaw/roll use the shortest angular path. Existing easing is retained.
+Command/Ctrl-click multiple diamonds or Shift-click a range to change easing
+on all selected continuous channels at once. On touch, enable Select multiple
+keys and tap diamonds; the trash icon deletes the selection. Mixed easing is
+reported explicitly. Numeric value/time edits remain per key or aggregate time.
+The physical comma/period (Б/Ю) step through recorded frames in Photo Mode;
+Shift+comma/period adjusts camera roll. Pointer scrubbing returns focus to the
+viewport without capturing text entry. The current lens state samples the
+same playhead as keys, including discrete DOF toggles.
 
 **Auto Key** is enabled by default when opening Path or expanding the Camera
 lane (and when reopening a recording with authored keys). The red Auto button
@@ -1050,7 +1077,8 @@ map focus picking uses the same coordinate map. The original source frames
 are not altered.
 
 Tests: `node --test web/test-photo-keyframes.mjs` and
-`web/test-photo-keyframes-browser.mjs` and `web/test-photo-autokey-browser.mjs` (same Dust II fixtures; REPLAY_KEY_CASES
+`web/test-photo-keyframes-browser.mjs`, `web/test-photo-autokey-browser.mjs`,
+`web/test-photo-controls-browser.mjs` and `web/test-photo-multikey-browser.mjs` (same Dust II fixtures; REPLAY_KEY_CASES
 for renderer and mobile combinations).
 
 #### Clip export: MP4, WebM and GIF
