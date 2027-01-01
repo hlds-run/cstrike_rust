@@ -1,0 +1,12 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';import {initSync,Replay} from '../../src/browser/playback/pkg/cstrike_web.js';import {HudTimeline} from '../../src/browser/hud/replay-hud.js';
+initSync({module:fs.readFileSync(new URL('../../src/browser/playback/pkg/cstrike_web_bg.wasm',import.meta.url))});
+const open=path=>{const r=new Replay(fs.readFileSync(path));while(!r.step(256)){};return r;};
+let r=open(process.env.REPLAY_DEM),events=JSON.parse(r.events()),only=k=>events.filter(e=>e.kind===k);
+assert.equal(only('location').length,15);assert.equal(only('spectator').length,238);assert.equal(only('showTimer').length,50);assert.equal(only('statusIcon').length,9);assert.equal(only('reloadSound').length,42);
+assert(only('statusIcon').every(e=>e.slot===null));assert(only('reloadSound').every(e=>e.slot===null));assert(only('damageReceived').every(e=>e.slot===null));
+assert(!JSON.parse(r.sound_events()).some(e=>e.source==='recordedReload'));
+const t=new HudTimeline(events),planted=only('bombDrop').find(e=>e.planted);assert(planted);assert.equal(t.at(planted.time+.01).timerShown,false);
+const subsequent=only('showTimer').find(e=>e.time>planted.time);assert(subsequent);assert.equal(t.at(subsequent.time+.01).timerShown,true);
+console.log('actual bomb timer',planted.time,subsequent.time,'location examples',only('location').map(e=>[e.slot,e.location]).slice(0,10));
+r.free();r=open(process.env.REPLAY_POV);events=JSON.parse(r.events());assert(only('health').some(e=>e.slot===1));assert(only('statusIcon').every(e=>e.slot===1));assert(only('damageReceived').every(e=>e.slot===1));r.free();
+console.log('PASS actual HUD metadata counts, no HLTV recipient fabrication, original bomb timer state, actual POV recipient');

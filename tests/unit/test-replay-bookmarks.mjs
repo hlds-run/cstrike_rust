@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import {recordingKey,ReplayBookmarks} from "../../src/browser/review/replay-bookmarks.js";
+const file=new Blob([new Uint8Array(250000).fill(1)]),other=new Blob([new Uint8Array(250000).fill(2)]);
+assert.notEqual(await recordingKey(file),await recordingKey(other));
+assert.equal(await recordingKey(file),await recordingKey(file));
+assert.equal(await recordingKey(file,{id:"demo"}),"example:demo");
+const values=new Map(),storage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+const marks=new ReplayBookmarks(storage),key=await recordingKey(file);
+marks.load(key);const a=marks.add(20.125,7,"player","  test  "),b=marks.add(10,0,"","earlier");assert.deepEqual(marks.rows.map(m=>m.elapsed),[10,20.125]);assert.equal(a.note,"test");
+marks.update(a.id,"new");marks.reset();marks.load(key);assert.equal(marks.rows[1].note,"new");marks.remove(b.id);marks.load(key);assert.equal(marks.rows.length,1);
+marks.load(await recordingKey(other));assert.equal(marks.rows.length,0);
+console.log("PASS local fingerprint, mark ordering, note edit, persistence, file isolation");

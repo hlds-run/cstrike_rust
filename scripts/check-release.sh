@@ -4,13 +4,13 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 "$repo/scripts/materialize-source.sh" "$tmp/source"
-release="$(sed -nE 's#.*src="\./releases/([0-9a-f]{24})/app\.js".*#\1#p' "$repo/index.html")"
-[[ "$release" =~ ^[0-9a-f]{24}$ ]] && test -d "$repo/releases/$release"
+release="$(sed -nE 's#.*src="\./releases/([0-9a-f]{24})/app\.js".*#\1#p' "$repo/public/index.html")"
+[[ "$release" =~ ^[0-9a-f]{24}$ ]] && test -d "$repo/public/releases/$release"
 for dir in pkg render-pkg render-gl-pkg; do
-  cp -R "$repo/releases/$release/$dir" "$tmp/source/web/"
+  cp -R "$repo/public/releases/$release/$dir" "$tmp/source/web/"
 done
 node "$tmp/source/web/package-release.mjs" "$tmp/deployment"
-cmp "$repo/index.html" "$tmp/deployment/index.html"
-diff -qr "$repo/releases/$release" "$tmp/deployment/releases/$release"
+cmp "$repo/public/index.html" "$tmp/deployment/index.html"
+diff -qr "$repo/public/releases/$release" "$tmp/deployment/releases/$release"
 node --test "$tmp/source/web/test-photo-keyframes.mjs" "$tmp/source/web/test-photo-gif.mjs" "$tmp/source/web/test-photo-optics.mjs" "$tmp/source/web/test-free-camera.mjs" "$tmp/source/web/test-camera-path-guide.mjs" "$tmp/source/web/test-compact-header.mjs" "$tmp/source/web/test-kill-modifiers.mjs" "$tmp/source/web/test-sound-esp.mjs" "$tmp/source/web/test-player-actions.mjs" "$tmp/source/web/test-aim-history.mjs" "$tmp/source/web/test-aim-telemetry.mjs"
 printf 'Verified release %s and reconstructible source.\n' "$release"

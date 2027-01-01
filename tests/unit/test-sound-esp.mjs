@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {SoundEspIndex,soundEspReceipt,soundEspPoint,visibleSoundEsp} from '../../src/browser/audio/replay-sound-esp.js';
+const entry={time:1,kind:'sound',serviceId:6,path:'sound/player/pl_step1.wav',channel:4,entity:2,origin:[100,0,0],pitch:100,attenuation:.8,volume:.5,flags:0,static:false};
+assert.equal(soundEspReceipt(entry).category,'step');assert.equal(soundEspReceipt(entry).source,'packet');
+for(const [path,category] of [['sound/player/pl_ladder1.wav','ladder'],['sound/player/sprayer.wav','spray'],['sound/items/gunpickup2.wav','pickup'],['sound/weapons/ak47-1.wav','shot'],['sound/weapons/m4a1_clipin.wav','reload'],['sound/weapons/knife_slash1.wav','knife'],['sound/weapons/c4_beep1.wav','bomb'],['sound/ambience/dog6.wav','ambient']])assert.equal(soundEspReceipt({...entry,path})?.category,category,path);
+const gun={...entry,time:1.2,serviceId:undefined,source:'clientEvent',path:'sound/weapons/ak47-1.wav',origin:[100,20,0]};assert.equal(soundEspReceipt(gun).source,'recordedScript');
+for(const invalid of [{origin:[0,0,0]},{origin:[0,NaN,0]},{attenuation:0},{volume:0},{pitch:0},{flags:32},{flags:64},{flags:128},{kind:'stop'},{path:'sound/radio/ct_fireinhole.wav'},{path:'sound/music/song.wav'},{serviceId:undefined,source:'recordedLocal'},{serviceId:undefined,source:'recordedReload'},{serviceId:undefined,source:'clientEvent',eventProvenance:'recordedLocalPrediction',path:'sound/weapons/ak47-1.wav'},{estimated:true}])assert.equal(soundEspReceipt({...entry,...invalid}),null,JSON.stringify(invalid));
+assert.equal(soundEspReceipt({...entry,serviceId:29,static:true,path:'sound/ambience/dog6.wav'}).category,'ambient');
+const idx=new SoundEspIndex([entry,entry,gun]);assert.equal(idx.at(.9).length,0);assert.equal(idx.at(1.1).length,1);assert.equal(idx.at(1.2).length,2);assert.equal(idx.at(1.2,1.1).length,1);assert.equal(idx.at(2.36).length,0);assert.deepEqual(idx.at(1.2),idx.at(1.2));assert(idx.at(1.6)[0].alpha<idx.at(1.2)[0].alpha);
+const camera={origin:[0,0,0],angles:[0,0,0],fov:90};assert.deepEqual(soundEspPoint([100,0,0],camera,1920,1080),[960,540]);assert(soundEspPoint([100,-20,0],camera,1920,1080)[0]>960);assert(soundEspPoint([100,0,20],camera,1920,1080)[1]<540);assert.equal(soundEspPoint([-100,0,0],camera,1920,1080),null);assert.equal(soundEspPoint([2,0,0],camera,1920,1080),null);assert.equal(soundEspPoint([100,1000,0],camera,1920,1080),null);assert.equal(soundEspPoint([100,15,0],{...camera,fov:20},1920,1080),null);const wide=soundEspPoint([100,-20,0],camera,1920,1080),zoom=soundEspPoint([100,-20,0],{...camera,projectionFov:2*Math.atan(.5)*180/Math.PI},1920,1080);assert(Math.abs(zoom[0]-960-2*(wide[0]-960))<1e-8);
+assert.equal(visibleSoundEsp(idx.at(1.2),camera,1920,1080).length,2);const dense=new SoundEspIndex(Array.from({length:400},(_,i)=>({...entry,time:.8+i*.0001,entity:i,origin:[100,i-200,0]})));assert(dense.at(1).length<=64);assert(visibleSoundEsp(dense.at(1),camera,1920,1080).length<=14);
+console.log('PASS sound ESP: exact positional provenance, categories, future/round/lifetime exclusion, projection, scope, density bounds');
+const modes=new SoundEspIndex([entry,gun,{...entry,time:1.15,path:'sound/ambience/dog6.wav',serviceId:29,static:true},{...entry,time:1.16,path:'sound/items/gunpickup2.wav'}]);
+assert.deepEqual(modes.at(1.2,-Infinity,'off'),[]);
+assert.deepEqual(modes.at(1.2,-Infinity,'important').map(x=>x.category),['shot','step']);
+assert.deepEqual(modes.at(1.2,-Infinity,'all').map(x=>x.category),['shot','pickup','ambient','step']);
+assert.deepEqual(modes.at(1.2,1.1,'important').map(x=>x.category),['shot']);
+console.log('PASS Sound ESP modes retain recorded source evidence, exclude incidental categories, and obey round cutoffs');

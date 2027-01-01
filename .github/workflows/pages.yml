@@ -26,8 +26,9 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           mkdir -p "$RUNNER_TEMP/replay-lab-site"
-          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/replay-lab-site"
-          rm -rf "$RUNNER_TEMP/replay-lab-site/.github" "$RUNNER_TEMP/replay-lab-site/scripts" "$RUNNER_TEMP/replay-lab-site/docs" "$RUNNER_TEMP/replay-lab-site/upstream"
+          git archive HEAD:public | tar -xf - -C "$RUNNER_TEMP/replay-lab-site"
+          cp -a "$RUNNER_TEMP/replay-lab-site/legacy-flat/." "$RUNNER_TEMP/replay-lab-site/"
+          rm -rf "$RUNNER_TEMP/replay-lab-site/legacy-flat"
       - name: Configure GitHub Pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5

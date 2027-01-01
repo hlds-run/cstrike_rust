@@ -1,0 +1,71 @@
+[
+  {
+    "kind": "step",
+    "event": {
+      "attenuation": 0.796875,
+      "channel": 4,
+      "entity": 6,
+      "flags": 3,
+      "kind": "sound",
+      "origin": [
+        -409,
+        2214,
+        -91
+      ],
+      "path": "sound/player/pl_step1.wav",
+      "pitch": 100,
+      "serviceId": 6,
+      "static": false,
+      "time": 92.12899017333984,
+      "volume": 0.49803921580314636,
+      "endAt": 92.43135833740234
+    },
+    "slot": 6
+  },
+  {
+    "kind": "slash",
+    "event": {
+      "attenuation": 0.796875,
+      "channel": 1,
+      "entity": 10,
+      "flags": 10,
+      "kind": "sound",
+      "origin": [
+        160,
+        2463,
+        -103
+      ],
+      "path": "sound/weapons/knife_slash1.wav",
+      "pitch": 94,
+      "serviceId": 6,
+      "static": false,
+      "time": 148.85049438476562,
+      "volume": 1,
+      "endAt": 150.56491088867188
+    },
+    "slot": 10
+  },
+  {
+    "kind": "spray",
+    "event": {
+      "attenuation": 0.796875,
+      "channel": 2,
+      "entity": 121,
+      "flags": 2,
+      "kind": "sound",
+      "origin": [
+        145,
+        2232,
+        -59
+      ],
+      "path": "sound/player/sprayer.wav",
+      "pitch": 100,
+      "serviceId": 6,
+      "static": false,
+      "time": 106.13337707519531,
+      "volume": 1,
+      "endAt": 112.08187866210938
+    },
+    "slot": 10
+  }
+]

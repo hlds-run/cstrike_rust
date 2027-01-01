@@ -1,0 +1,21 @@
+/* History is a collapsible Review panel; never covers reticle or HUD. */
+#viewer .visibility-results {display:grid;gap:6px;min-width:0;}
+#viewer .visibility-results[data-stale="true"] {opacity:.72;}
+#viewer .visibility-card {display:grid;gap:4px;padding:7px;background:#101b26;border-radius:4px;border:1px solid #334455;min-width:0;}
+#viewer .visibility-card strong {font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#viewer .visibility-strip {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1px;}
+#viewer .visibility-strip button {width:100%;padding:0;min-width:0;min-height:22px;border:0;border-radius:1px;background:#26333e;}
+#viewer .visibility-strip button[data-state="cone"] {background:#6cb695;}
+#viewer .visibility-strip button[data-state="clear"] {background:#5b84b4;}
+#viewer .visibility-strip button[data-state="blocked"] {background:#705451;}
+#viewer .visibility-strip button[data-state="unknown"] {background:#82765b;}
+#viewer .visibility-strip button:hover,#viewer .visibility-strip button:focus-visible {outline:1px solid white;z-index:1;}
+#viewer .visibility-legend {display:flex;flex-wrap:wrap;gap:4px 9px;}
+#viewer .visibility-legend small {display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+#viewer .visibility-legend small::before {content:"";width:7px;height:7px;border-radius:1px;background:#26333e;}
+#viewer .visibility-legend small[data-state="cone"]::before {background:#6cb695;}
+#viewer .visibility-legend small[data-state="clear"]::before {background:#5b84b4;}
+#viewer .visibility-legend small[data-state="blocked"]::before {background:#705451;}
+#viewer .visibility-legend small[data-state="unknown"]::before {background:#82765b;}
+#viewer .visibility-jumps {display:flex;gap:5px;flex-wrap:wrap;}
+#viewer .visibility-jumps button {font-size:11px;min-height:32px;padding:4px 9px;}

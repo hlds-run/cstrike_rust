@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import {killModifiers} from "../../src/browser/ui/replay-ui.js";
+assert.deepEqual(killModifiers(false,null),[]);
+assert.deepEqual(killModifiers(true,null),[["headshot","Headshot"]]);
+assert.equal(killModifiers(true,1).length,1);
+assert.deepEqual(killModifiers(false,0x3ff).map(x=>x[0]),["blind_kill","noscope","penetrate","smoke_kill","flashbang_assist","inairkill","revenge","domination","headshot"]);
+assert.deepEqual(killModifiers(false,0x40),[["domination","Domination began"]]);
+assert.deepEqual(killModifiers(false,0x80),[["domination","Domination"]]);
+assert.deepEqual(killModifiers(false,0x80000000),[]);
+assert.deepEqual(killModifiers(false,-1),[]);
+assert.deepEqual(killModifiers(false,"511"),[]);
+console.log("PASS exact recorded rarity, absent/unknown flags and no duplicate headshots");

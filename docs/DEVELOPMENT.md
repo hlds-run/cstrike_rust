@@ -27,7 +27,7 @@ and Shift+O set the endpoints; Shift+L toggles repeat. Explicitly seeking
 outside the interval cancels repeat without deleting the marks. A new demo
 clears the marks. Endpoint time is the decoder clock, not a claim about
 recorded frame precision. Candidate review tools and acceptance criteria are
-documented in `web/UX-PRINCIPLES.md` within the source patch.
+documented in [UI principles](browser/UX-PRINCIPLES.md).
 
 ### Extended Review workspace
 
@@ -183,9 +183,8 @@ commands are executed. Browser audio starts only after a user gesture.
 ## Reproduce the build
 
 Run `./scripts/materialize-source.sh /path/to/worktree` to reconstruct the
-pinned source tree from the patch without editing the existing checkout.
-The script refuses to overwrite a nonempty directory. Alternatively, clone upstream at the pinned commit, apply `source.patch` with
-`git apply --unidiff-zero source.patch`, install Rust 1.96 and
+pinned engine plus the organized browser sources without editing the existing checkout.
+The script refuses to overwrite a nonempty directory. It applies only `patches/engine.patch` to the pinned engine; `src/browser` is staged into the temporary flat `web/` build layout. Install Rust 1.96 and
 the `wasm32-unknown-unknown` target, plus wasm-bindgen-cli 0.2.130:
 
 ```sh
@@ -206,7 +205,7 @@ Open the development page in a normal browser. No backend is needed for replays.
 ### Deploy a coherent static release
 
 After the above build and renderer split, run
-`node web/package-release.mjs /path/to/replay-lab`.
+`node web/package-release.mjs /path/to/replay-lab/public`.
 The packager copies the complete runtime (including decoder, renderer, worker modules,
 styles and icons) into one content-addressed `releases/<id>/` directory and updates
 the stable `index.html`. Relative module and asset URLs stay inside that release;
@@ -214,7 +213,7 @@ example and Share links remain at the stable site URL. Publish the entire direct
 and index together. Do not remove older release directories or the legacy flat files
 while cached HTML or open tabs may still need them. Git reuses identical binary blobs;
 the browser downloads only the assets needed by the selected release and renderer.
-The source `web/` directory remains directly servable for development.
+The staged `web/` directory remains directly servable for development. The canonical editable browser source is `src/browser/`; see [architecture](ARCHITECTURE.md).
 The standalone repository's Pages workflow verifies the active release by
 repackaging its pinned JavaScript, existing compiled WebAssembly and renderer
 parts, runs unit tests and publishes the committed static assets on main.
@@ -1207,7 +1206,7 @@ a cheating verdict.
 
 Clone with `git clone --recurse-submodules https://github.com/hlds-run/replay-lab.git`
 or initialize an existing checkout with `git submodule update --init`.
-The Git link records the exact upstream commit; `source.patch` is applied in
+The Git link records the exact upstream commit; `patches/engine.patch` is applied in
 a separate directory by `scripts/materialize-source.sh`. The submodule stays
 clean, and release builds never depend on the author's live repository.
 

@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import {chromium} from "playwright";
+const root=process.env.REPLAY_ASSETS,dem=process.env.REPLAY_DEM;
+assert(root&&dem,"Provide SHA-pinned recorded HLTV demo and approved asset directory.");
+const manifest=await fs.readFile(path.join(root,"manifest.json"));
+const catalog=JSON.parse(manifest);
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,args:(process.env.CHROMIUM_FLAGS||"").split(" ").filter(Boolean)});
+const page=await browser.newPage({viewport:{width:1280,height:800}});
+const errors=[];page.on("pageerror",e=>errors.push(e.message));
+try {
+  await page.route("**/stock-assets/v1/**",async route=>{
+    const name=new URL(route.request().url()).pathname.split("/stock-assets/v1/")[1];
+    let body;
+    if(name==="manifest.json")body=manifest;
+    else if(catalog.files[name])body=await fs.readFile(path.join(root,name)).catch(()=>null);
+    return route.fulfill(body?{body,headers:{"Access-Control-Allow-Origin":"*"},contentType:name==="manifest.json"?"application/json":"application/octet-stream"}:{status:404});
+  });
+  await page.goto(process.env.REPLAY_URL||"http://127.0.0.1:8782/");
+  await page.locator("#demo").setInputFiles(dem);
+  await page.waitForFunction(()=>!document.querySelector("#protocolToggle").disabled&&!document.querySelector("#view3").disabled,null,{timeout:90000});
+  if(process.env.BACKEND==="webgl2") await page.locator("#gpuBackend").evaluate(e=>{e.value="webgl2";e.dispatchEvent(new Event("change",{bubbles:true}));});
+  const get=()=>page.locator("#view3d").evaluate(v=>({time:+v.dataset.replayFrameTime,anim:JSON.parse(v.dataset.viewAnimation||"null"),camera:JSON.parse(v.dataset.cameraPose||"null")}));
+  const seek=async time=>page.locator("#seek").evaluate((e,t)=>{e.step="any";e.value=t;e.dispatchEvent(new Event("input",{bubbles:true}));},time);
+  const moment=async (slot,time,attack,seq)=>{
+    await seek(time);
+    const player=page.locator(`.player[data-slot="${slot}"]:not([disabled])`);await player.waitFor({timeout:30000});await player.click();
+    await page.waitForFunction(([t,a,s])=>{const v=document.querySelector("#view3d"),pose=JSON.parse(v.dataset.cameraPose||"null"),anim=JSON.parse(v.dataset.viewAnimation||"null");return Math.abs(+v.dataset.replayFrameTime-t)<.03&&pose?.knifeView?.source==="recordedKnifeSound"&&pose.knifeView.attack===a&&anim&&s.includes(anim.sequence)&&anim.frame>0;},[time,attack,seq],{timeout:30000});
+    return get();
+  };
+  await seek(95.2);
+  await page.locator("#view3").click();
+  await page.waitForFunction(()=>!!document.querySelector("#view3d").dataset.cameraPose,null,{timeout:60000});
+  const a=await moment(7,95.2,"unknown",[6,7]),b=await moment(7,95.45,"unknown",[6,7]);
+  assert(b.anim.frame>a.anim.frame);
+  assert(Math.abs(a.camera.knifeView.time-95.05145263671875)<1e-6);
+  const stab=await moment(9,350.9,"stab",[4]);
+  const swing=await moment(9,379.05,"swing",[6,7]);
+  assert(stab.camera.knifeView.estimated&&swing.camera.knifeView.estimated);
+  await page.locator("#chase").click();
+  await page.waitForFunction(()=>{const v=document.querySelector("#view3d"),pose=JSON.parse(v.dataset.cameraPose||"null");return pose?.knifeActors?.some(a=>a.slot===9&&a.label==="ref_shoot_knife"&&a.source==="recordedEntitySequence");},null,{timeout:30000});
+  const chaseA=await get();
+  await seek(379.2);
+  await page.waitForFunction(()=>Math.abs(+document.querySelector("#view3d").dataset.replayFrameTime-379.2)<.03,null,{timeout:30000});
+  const chaseB=await get();
+  const x=chaseA.camera.knifeActors.find(a=>a.slot===9),y=chaseB.camera.knifeActors.find(a=>a.slot===9);
+  assert.equal(y.source,"recordedEntitySequence");
+  assert.equal(x.sequence,76);assert.equal(y.sequence,76);assert(y.frame>x.frame);
+  await page.locator("#canvas3d").screenshot({path:`/tmp/knife-chase-${process.env.BACKEND||"auto"}.png`});
+  assert.deepEqual(errors,[]);
+  console.log("PASS actual HLTV miss (unknown button), stab hit, swing hit, changing first-person frame fraction, exact third-person sequence76 preserving packet animation",{a:a.anim,b:b.anim,stab:stab.anim,swing:swing.anim,x,y});
+}finally{await browser.close();}

@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {recordedSettingsView} from "../../src/browser/hud/replay-recorded-settings.js";
+const meta={hltv:false,localSlot:1},frame={pov:{slot:1,fov:90,angles:[2,3,4],usercmd:{buttons:(1<<1)|(1<<10),movement:[0,400,0],msec:10}}};
+const evidence={changes:[{name:"cl_righthand",value:0,fileTime:1},{name:"cl_crosshair_color",value:[12,34,56],fileTime:2},{name:"cl_righthand",value:1,fileTime:3}],matched:3,consoleRecords:12,complete:true};
+let p=recordedSettingsView(meta,evidence,frame,{slot:1,pov:true});
+assert.equal(p.rows.find(r=>r.key==="cl_righthand").value,"Right");
+assert.equal(p.rows.find(r=>r.key==="cl_crosshair_color").value,"12 34 56");
+assert.equal(p.rows.find(r=>r.key==="cl_bob").value,"Not recorded");
+assert.deepEqual(p.actions,["Jump","Move right"]);assert.equal(p.viewFov,90);
+assert.equal(recordedSettingsView(meta,evidence,frame,{slot:2,pov:true}).actions,null);
+assert.equal(recordedSettingsView({...meta,hltv:true},evidence,frame,{slot:1,pov:true}).rows[0].value,"Not recorded");
+assert.equal(recordedSettingsView({hltv:true},null,null,{slot:3},null).viewFov,null);
+assert.equal(recordedSettingsView({hltv:true},null,null,{slot:3},40).viewFov,40);
+console.log("PASS typed recorded settings and input: unknown stays unknown, HLTV excluded, no input attribution to another player");

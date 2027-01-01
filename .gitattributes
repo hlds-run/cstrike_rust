@@ -1,2 +1,4 @@
 # The upstream AAC module embeds a binary WASM payload in its JavaScript string.
-releases/**/vendor/mediabunny*.min.mjs -text -diff
+public/releases/**/vendor/mediabunny*.min.mjs -text -diff
+
+src/browser/vendor/mediabunny*.min.mjs -text -diff

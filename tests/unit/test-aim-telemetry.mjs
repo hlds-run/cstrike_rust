@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import {directionAngle,summarizeAimSamples,aimTelemetrySource} from "../../src/browser/review/replay-aim-telemetry.js";
+assert.ok(Math.abs(directionAngle([0,179,0],[0,-179,0])-2)<1e-8);
+assert.ok(Math.abs(directionAngle([0,0,0],[90,90,0])-90)<1e-8);
+assert.ok(directionAngle([1,4,0],[1,4,45])<1e-8); // roll doesn't alter viewing direction
+const camera={firstPersonPlayer:1,recorded:true,angles:[0,80,0],fov:90};
+const row=(time,angles=[0,0,0],patch={})=>({time,pov:{slot:1,own:true,angles,punch:[0,5,0],origin:[0,0,0],signature:[1,0,null,false,false],...patch},model:{slot:1,uid:10,origin:[0,0,0],angles:[0,0,0],hull:0}});
+const frame={time:2,roundResetTime:0,pov:{cameraPlayer:1,cameraPlayerSource:"recordedViewEntity",slot:1,health:100,spectator:false,intermission:false,viewEntity:1,observerMode:0,origin:[0,0,0],angles:[0,80,0],refdefPunch:[0,20,0]},roster:[{slot:1,userId:10}],aimHistory:{slot:1,rows:[row(1.7,[0,179,0]),row(1.8,[0,-179,0]),row(1.85,[0,-178,0]),row(1.85,[0,-178,0]),row(1.95,[0,-176,0])]}};
+let data=summarizeAimSamples(frame,camera,1);
+assert.equal(data.source,"recordedRefdef");
+assert.equal(data.samples.length,4); // no duplicate timestamp or fictitious current endpoint
+assert.deepEqual(data.samples.map(s=>s.yawDelta),[0,2,3,5]);
+assert.ok(data.samples.slice(1).every(s=>Math.abs(s.angularSpeed-20)<1e-8));
+assert.equal(data.samples[0].angularSpeed,null);
+assert.equal(data.latest.yaw,-176);
+assert.ok(Math.abs(data.average-20)<1e-8);
+assert.ok(Math.abs(data.peak-20)<1e-8);
+assert.equal(summarizeAimSamples(frame,camera,2),null);
+data=summarizeAimSamples({...frame,roundResetTime:1.85},camera,1);
+assert.deepEqual(data.samples.map(s=>s.time),[1.85,1.95]);
+data=summarizeAimSamples({...frame,aimHistory:{slot:1,rows:[row(1.5),row(1.95)]}},camera,1);
+assert.equal(data.samples.length,1);assert.equal(data.peak,null);
+data=summarizeAimSamples({...frame,aimHistory:{slot:1,storedCount:400,sampled:true,rows:frame.aimHistory.rows}},camera,1);
+assert.equal(data.sampled,true);assert.equal(data.storedCount,400);
+const clientFrame={...frame,pov:{...frame.pov,clientAngles:[0,80,0]},aimHistory:{slot:1,rows:[row(1.8,[0,85,0],{clientAngles:[0,72,0]}),row(1.9,[0,86,0],{clientAngles:[0,74,0]})]}};
+data=summarizeAimSamples(clientFrame,{...camera,punchSource:"recordedClientAngles"},1);
+assert.equal(data.source,"recordedClientAngles");assert.equal(data.latest.yaw,74);
+assert.ok(Math.abs(data.peak-20)<1e-8);
+const model={slot:1,uid:10,origin:[0,0,0],angles:[350,12,0]};
+const modelFrame={time:2,players:[{...model,solid:1}],roster:frame.roster,aimHistory:{slot:1,rows:[{time:1.8,model:{...model,angles:[350,10,0]}},{time:1.9,model}]}};
+data=summarizeAimSamples(modelFrame,{...camera,recorded:false},1);
+assert.equal(data.source,"recordedModelPose");assert.equal(data.latest.pitch,30);assert.ok(data.peak>0);
+assert.match(aimTelemetrySource(data.source)[1],/Not raw mouse input/);
+assert.equal(summarizeAimSamples({...modelFrame,roster:[{slot:1,userId:11}]},{...camera,recorded:false},1).samples.length,0);
+console.log("PASS actual stored intervals, camera endpoints excluded, signed wrap, roll invariance, irregular sample time, continuity and evidence labels");

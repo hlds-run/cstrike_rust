@@ -1,0 +1,17 @@
+/* Optional sound receipt browser lives inside the Review disclosure. */
+#viewer .sound-evidence { display:grid; gap:7px; min-width:0; }
+#viewer .sound-evidence-controls { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:5px; }
+#viewer .sound-evidence-controls select { min-width:0; width:100%; min-height:32px; }
+#viewer .sound-evidence-status { color:#b4bdcb; font-variant-numeric:tabular-nums; }
+#viewer .sound-evidence-rows { display:grid; gap:4px; max-height:min(310px,38vh); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+#viewer .sound-evidence-row { display:grid; min-width:0; gap:2px; padding:6px 8px; text-align:left; line-height:1.3; border-left:2px solid #8095ad; background:#151c27; }
+#viewer .sound-evidence-row[data-category="steps"] { border-left-color:#70dbe9; }
+#viewer .sound-evidence-row[data-category="weapons"] { border-left-color:#e4b46a; }
+#viewer .sound-evidence-row[data-category="grenades"] { border-left-color:#eb8b7f; }
+#viewer .sound-evidence-head,#viewer .sound-evidence-detail { display:flex; flex-wrap:wrap; gap:3px 8px; align-items:baseline; justify-content:space-between; }
+#viewer .sound-evidence-head strong { font-size:12px; color:#e4e9f1; }
+#viewer .sound-evidence-head time { color:#eef4fc; font-size:11px; font-variant-numeric:tabular-nums; }
+#viewer .sound-evidence-path { color:#aab8ca; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:10px; }
+#viewer .sound-evidence-source,#viewer .sound-evidence-reach,#viewer .sound-evidence-origin { color:#a3afbf; font-size:10px; overflow-wrap:anywhere; }
+#viewer .sound-evidence-row[data-source="recordedScript"] .sound-evidence-source,#viewer .sound-evidence-reach { color:#e9ba78; }
+#viewer .sound-evidence-origin { font-variant-numeric:tabular-nums; }

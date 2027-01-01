@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {seedFreeCamera,moveFreeCamera,lookFreeCamera} from '../../src/browser/camera/replay-free-camera.js';
+const eps=(a,b)=>assert(Math.abs(a-b)<1e-8,`${a} != ${b}`);
+const p=seedFreeCamera({origin:[1,2,3],angles:[0,0,20]},{origin:[0,0,0],angles:[0,0,0]});
+assert.deepEqual(p,{origin:[1,2,3],angles:[0,0,0],fov:90,source:'freeCamera'});
+assert.deepEqual(seedFreeCamera(null,{origin:[0,0,10],angles:[10,90,0],hull:1}).origin,[0,0,22]);
+assert.deepEqual(seedFreeCamera(null,{origin:[0,0,10],angles:[10,90,0],pov:true}).angles,[10,90,0]);
+assert.equal(seedFreeCamera(null,null),null);
+let n=moveFreeCamera(p,new Set(['KeyW']),.05);assert.deepEqual(n.origin,[17,2,3]);
+n=moveFreeCamera(p,new Set(['KeyD']),.05);assert.deepEqual(n.origin,[1,-14,3]);
+n=moveFreeCamera(p,new Set(['KeyE']),1);assert.deepEqual(n.origin,[1,2,19]);
+n=moveFreeCamera(p,new Set(['KeyW','KeyD']),.05);eps(Math.hypot(...n.origin.map((v,i)=>v-p.origin[i])),16);
+n=moveFreeCamera(p,new Set(['KeyW','ShiftLeft']),.05);assert.deepEqual(n.origin,[41,2,3]);
+n=moveFreeCamera({...p,angles:[90,0,0]},new Set(['KeyW']),.05);eps(n.origin[2],-13);
+assert.equal(moveFreeCamera(p,new Set(['KeyW','KeyS']),.05),p);
+n=lookFreeCamera(p,90,2000);eps(n.angles[1],-19.8);assert.equal(n.angles[0],89);
+assert.deepEqual(p.origin,[1,2,3]);assert.deepEqual(p.angles,[0,0,0]);
+console.log('PASS free observer pose, GoldSrc axes, normalized diagonals, boost, clamped elapsed and pitch, immutable recording');
