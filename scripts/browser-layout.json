@@ -236,6 +236,7 @@
   "test-photo-mode-browser.mjs": "tests/browser/test-photo-mode-browser.mjs",
   "test-photo-multikey-browser.mjs": "tests/browser/test-photo-multikey-browser.mjs",
   "test-photo-optics.mjs": "tests/unit/test-photo-optics.mjs",
+  "test-photo-tabs-browser.mjs": "tests/browser/test-photo-tabs-browser.mjs",
   "test-pickup-audio.mjs": "tests/unit/test-pickup-audio.mjs",
   "test-pickup-browser.mjs": "tests/browser/test-pickup-browser.mjs",
   "test-plant-keypad-browser.mjs": "tests/browser/test-plant-keypad-browser.mjs",

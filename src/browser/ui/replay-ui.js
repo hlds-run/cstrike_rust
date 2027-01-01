@@ -18,6 +18,10 @@ const shapes = {
   overview: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 7h3v5h7v5h-7v-2H7z" fill="currentColor" stroke="none"/><circle cx="17" cy="7" r="1"/>',
   cube: '<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/>',
   photo: '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/>',
+  photoPath: '<path d="M3 17c5 0 4-10 9-10s4 10 9 10"/><path d="m3 14 3 3-3 3-3-3zM12 4l3 3-3 3-3-3zM21 14l3 3-3 3-3-3z" fill="currentColor" stroke="none"/>',
+  photoLens: '<circle cx="12" cy="12" r="9"/><path d="m12 3 5.2 9H7m13-3-5.2 9L10 9m2 12-5.2-9H17M4 15l5.2-9L14 15"/>',
+  photoGrade: '<path d="M4 5h16M4 12h16M4 19h16"/><circle cx="9" cy="5" r="2" fill="#141d29"/><circle cx="15" cy="12" r="2" fill="#141d29"/><circle cx="10" cy="19" r="2" fill="#141d29"/>',
+  photoClip: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h4m-4 8h4m10-8h4m-4 8h4M7 4v16m10-16v16"/><path fill="currentColor" stroke="none" d="m10 9 5 3-5 3z"/>',
   camera: '<rect x="3" y="6" width="14" height="12" rx="2"/><path d="m17 10 4-2v8l-4-2"/>',
   xray: '<path d="M2 12c3.5-5 7-7 10-7s6.5 2 10 7c-3.5 5-7 7-10 7s-6.5-2-10-7zM12 9a3 3 0 1 1 0 6 3 3 0 1 1 0-6zm-8 9 16-12"/>',
   target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>',
@@ -64,6 +68,11 @@ function symbol(name, cls = "ui-icon") {
   svg.setAttribute("stroke-linejoin", "round");
   svg.innerHTML = shapes[name];
   return svg;
+}
+// Native Photo workspace symbols share the same stroke and viewbox as the
+// rest of the replay UI. The visible tab labels provide the accessible names.
+export function photoTabGlyph(tab){
+ return symbol({camera:"photo",path:"photoPath",lens:"photoLens",grade:"photoGrade",gif:"photoClip"}[tab]||"photo","photo-tab-icon");
 }
 const roundResultIcons={
   elimination:["skull","Elimination (all recorded opponents dead)"],

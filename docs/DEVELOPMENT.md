@@ -1227,3 +1227,8 @@ REPLAY_UPSTREAM_BUNDLE=/path/to/cstrike-rust-upstream.bundle ./scripts/materiali
 
 This path and an initialized submodule both work without a network connection.
 The mirror's current `main` is not used as a floating build dependency.
+
+Photo Mode uses an icon-and-label tablist (Camera, Path, Lens, Grade, Clip).
+Selected tabs have a distinct accent indicator; arrow keys and Home/End
+navigate within the tablist without triggering timeline or camera commands.
+Coarse-pointer targets are sized for touch.
