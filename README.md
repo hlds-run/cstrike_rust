@@ -3,8 +3,8 @@
 An independent browser adapter for [moondev10/cstrike_rust](https://github.com/moondev10/cstrike_rust),
 pinned at `1a5d346ad94e904e6411af10c9c466e40eaab69a`. Upstream copyright and MIT license are preserved.
 
-Replay Lab is maintained in [hlds-run/cstrike_rust](https://github.com/hlds-run/cstrike_rust).
-The public site remains [hlds-run.github.io/cstrike_rust/](https://hlds-run.github.io/cstrike_rust/).
+Replay Lab is maintained in [hlds-run/replay-lab](https://github.com/hlds-run/replay-lab).
+Open the canonical site at [hlds-run.github.io/replay-lab/](https://hlds-run.github.io/replay-lab/). The former cstrike_rust URL redirects with its replay parameters intact.
 The independent history was extracted from the original public Pages directory,
 preserving the 108 project commits, original author/committer timestamps and
 upstream attribution. The initial browser-port commit dates to November 14, 2026.
@@ -206,7 +206,7 @@ Open the development page in a normal browser. No backend is needed for replays.
 ### Deploy a coherent static release
 
 After the above build and renderer split, run
-`node web/package-release.mjs /path/to/cstrike_rust`.
+`node web/package-release.mjs /path/to/replay-lab`.
 The packager copies the complete runtime (including decoder, renderer, worker modules,
 styles and icons) into one content-addressed `releases/<id>/` directory and updates
 the stable `index.html`. Relative module and asset URLs stay inside that release;
@@ -1050,6 +1050,26 @@ Shift+comma/period adjusts camera roll. Pointer scrubbing returns focus to the
 viewport without capturing text entry. The current lens state samples the
 same playhead as keys, including discrete DOF toggles.
 
+The interpolation toolbar presents the six modes as miniature motion curves.
+J/L moves to the previous/next key in the selected parameter (or all camera
+keys on the aggregate row). Focus a diamond and use Left/Right to navigate;
+Shift+Left/Right nudges its time by 100 ms. Right-click a diamond or empty track
+for key actions, batch easing, selection and deletion; right-click the main
+timeline for navigation, loop and camera actions. Shift+F10 opens the focused
+key's context menu. The Path overflow button provides the same menu on touch.
+Right-click the Photo Mode viewport without dragging for camera actions;
+right-drag continues to look around.
+
+**Show camera path** displays a world-space editor guide: the curve sampled
+from the actual authored transform, key markers and camera frusta. **Inspect
+camera path** lets the viewer fly independently while keeping every authored
+key untouched; exit inspection to resume the path or export. The guide
+deliberately draws through scene geometry and never enters exported pixels.
+The motion-quality control defaults to Adaptive, which reduces aperture
+samples during a slow interactive camera preview and restores them as
+rendering allows. Sharp motion and Bokeh motion are explicit alternatives.
+Paused previews and offline export keep their full-quality optics.
+
 **Auto Key** is enabled by default when opening Path or expanding the Camera
 lane (and when reopening a recording with authored keys). The red Auto button
 beside Camera and the Path checkbox share the same state; an explicit choice
@@ -1078,7 +1098,8 @@ are not altered.
 
 Tests: `node --test web/test-photo-keyframes.mjs` and
 `web/test-photo-keyframes-browser.mjs`, `web/test-photo-autokey-browser.mjs`,
-`web/test-photo-controls-browser.mjs` and `web/test-photo-multikey-browser.mjs` (same Dust II fixtures; REPLAY_KEY_CASES
+`web/test-photo-controls-browser.mjs`, `web/test-photo-multikey-browser.mjs`,
+`web/test-photo-context-browser.mjs` and `web/test-photo-guide-browser.mjs` (same Dust II fixtures; REPLAY_KEY_CASES
 for renderer and mobile combinations).
 
 #### Clip export: MP4, WebM and GIF

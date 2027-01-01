@@ -12,5 +12,5 @@ done
 node "$tmp/source/web/package-release.mjs" "$tmp/deployment"
 cmp "$repo/index.html" "$tmp/deployment/index.html"
 diff -qr "$repo/releases/$release" "$tmp/deployment/releases/$release"
-node --test "$tmp/source/web/test-photo-keyframes.mjs" "$tmp/source/web/test-photo-gif.mjs" "$tmp/source/web/test-photo-optics.mjs" "$tmp/source/web/test-free-camera.mjs"
+node --test "$tmp/source/web/test-photo-keyframes.mjs" "$tmp/source/web/test-photo-gif.mjs" "$tmp/source/web/test-photo-optics.mjs" "$tmp/source/web/test-free-camera.mjs" "$tmp/source/web/test-camera-path-guide.mjs"
 printf 'Verified release %s and reconstructible source.\n' "$release"
