@@ -11371,10 +11371,10 @@ index 0000000..6d2e995
 +viewport becomes idle, not from a permanent timer. Clean hides the panel.
 diff --git a/web/app.js b/web/app.js
 new file mode 100644
-index 0000000..1a9b96b
+index 0000000..8f60f98
 --- /dev/null
 +++ b/web/app.js
-@@ -0,0 +1,2701 @@
+@@ -0,0 +1,2704 @@
 +import {renderClipAudio,clipAudioEvents} from "./replay-photo-audio.js";
 +import {sampleCameraPath} from "./replay-photo-keyframes.js";
 +import {createGifCameraTrack} from "./replay-photo-gif.js";
@@ -11593,7 +11593,7 @@ index 0000000..1a9b96b
 +let rotationFullscreen=null,wakeLock=null,replayLayout=null,replayContextMenu=null, xrayNamesEnabled=true;
 +let measurement=null;
 +let performancePanel=null,demoInputBytes=null,hiddenPlayIntent=false,fastcupAdr=null;
-+const reviewLoop=new ReviewLoop();let reviewLoopUi=null,bookmarks=null,reviewMoments=null,soundEvidence=null,aimTelemetry=null,visibilityHistory=null,geometry=null,movement=null,jumpInspector=null,reviewDataRetry="",movementRetry="",jumpRetry="";
++const reviewLoop=new ReviewLoop();let reviewLoopUi=null,bookmarks=null,reviewMoments=null,soundEvidence=null,aimTelemetry=null,visibilityHistory=null,geometry=null,movement=null,jumpInspector=null,reviewDataRetry="",movementRetry="",jumpRetry="",actionJumpRetry="";
 +function markReviewLoop(edge){
 +  if(!meta)return;stop();reviewLoop.enabled=false;if(!reviewLoop.setEdge(edge,time))return;reviewLoopUi.refresh();
 +  const stamp=preciseClock(time-meta.start),label=edge.toUpperCase()+" set · "+stamp;
@@ -11653,7 +11653,7 @@ index 0000000..1a9b96b
 +let keySlots=new Map(), currentRows=[], scoreboardAllRows=[], scoreboardHeld=false, scoreboardPinned=false, scoreboardSignature="", scoreboardTab="match", scoreboardState=null, xrayMode="off", grenadeTrailsEnabled=true, playerTrailEnabled=false;
 +let exampleFetch=null, examplePlan=null, exampleSky=null;
 +let director=new DirectorTimeline(),directorEnabled=false,directorRate=false,directorView=null,lastDirectorScale=1,manualChase=false,directorTouched=false;
-+const playerActions=createPlayerActions(),povAnalysis=createPovAnalysis(),demoMetadata=createDemoMetadata();
++const playerActions=createPlayerActions({onChange:()=>{actionJumpRetry="";if(meta&&playerActions.wantsJumpHistory){urgentFrame=true;request();}updateHUD();draw();}}),povAnalysis=createPovAnalysis(),demoMetadata=createDemoMetadata();
 +let recordedSettingsEvidence=null;
 +let worker,
 +  generation = 0,
@@ -12270,7 +12270,7 @@ index 0000000..1a9b96b
 +        angles: chosen.angles,fov:radarFieldOfView,
 +      },markers,snapshot.entities||[],snapshot.time,radarFrameOptions);
 +    const hud=$("hudAim"),underlay=$("hudUnderlay");
-+    const overlayKeys=["progress","flashAlpha","flashSource","xrayActors","grenadeTrailSegments","aimHistorySource","aimHistorySegments","aimHistoryPoints","aimHistorySampled","aimHistoryStoredCount","aimHistoryHead","aimHistoryFrameMarks","soundEspCount","soundEspMarkers","hltvRecoilEstimateSource","hltvRecoilEstimatePoint","hltvRecoilEstimateOffset","reviewPathSegments","reviewGhostPoses","reviewHitboxActors","reviewGeometrySource","playerTrailSegments","playerTrailSource"];
++    const overlayKeys=["progress","flashAlpha","flashSource","xrayActors","grenadeTrailSegments","aimHistorySource","aimHistorySegments","aimHistoryPoints","aimHistorySampled","aimHistoryStoredCount","aimHistoryHead","aimHistoryFrameMarks","aimHistorySpeeds","soundEspCount","soundEspMarkers","hltvRecoilEstimateSource","hltvRecoilEstimatePoint","hltvRecoilEstimateOffset","reviewPathSegments","reviewGhostPoses","reviewHitboxActors","reviewGeometrySource","playerTrailSegments","playerTrailSource"];
 +    const recoilKey=`${snapshot.time}:${chosen.slot}`;
 +    if(hltvRecoilEstimateEnabled&&!replayPunch&&meta?.hltv&&!third&&hudMode!=="clean"&&chosen.slot>0&&snapshot.hltvRecoilEstimate?.slot!==chosen.slot&&!playing&&!pending&&hltvRecoilRetry!==recoilKey){hltvRecoilRetry=recoilKey;urgentFrame=true;request();}
 +    const aimKey=`${snapshot.time}:${chosen.slot}:${aimTelemetry?.enabled?AIM_TELEMETRY_MS:aimHistoryMs}`;
@@ -12431,7 +12431,7 @@ index 0000000..1a9b96b
 +  if($("shareLinkDialog")?.open)$("shareLinkDialog").close();
 +  reset3d();
 +  stop();demoInputBytes=null;photoRecordingKey=null;performancePanel?.reset();
-+  meta = null;movement?.update(null,null,null);jumpInspector?.reset();jumpRetry=movementRetry=reviewDataRetry="";geometry?.refresh({mode3d:false,clean:true});aimTelemetry?.clear();aimTelemetry?.resetReference();visibilityHistory?.setMap(null,false);visibilityHistory?.update();bookmarks?.reset();reviewMoments?.reset();soundEvidence?.reset();reviewLoop.reset();reviewLoopUi?.refresh();previewActive=false;previewBuffering=false;$("previewNotice").hidden=true;
++  meta = null;movement?.update(null,null,null);jumpInspector?.reset();actionJumpRetry=jumpRetry=movementRetry=reviewDataRetry="";geometry?.refresh({mode3d:false,clean:true});aimTelemetry?.clear();aimTelemetry?.resetReference();visibilityHistory?.setMap(null,false);visibilityHistory?.update();bookmarks?.reset();reviewMoments?.reset();soundEvidence?.reset();reviewLoop.reset();reviewLoopUi?.refresh();previewActive=false;previewBuffering=false;$("previewNotice").hidden=true;
 +  setPlayerReady(false);setReplayHeader(null);$("viewer").dataset.soloPov="false";
 +  frame = null;
 +  recordedMessages.setMessages([]);chatHistory.reset();
@@ -12727,7 +12727,7 @@ index 0000000..1a9b96b
 +    }
 +    if (m.request >= drawnReq) {
 +      drawnReq = m.request;
-+      const changed = !frame || frame.time !== m.frame.time || (photoMode?.active&&m.stepEpoch!==undefined) || ((aimHistoryEnabled||aimTelemetry?.enabled)&&m.frame.aimHistory!==undefined)||(hltvRecoilEstimateEnabled&&m.frame.hltvRecoilEstimate!==undefined)||(wantsPoseHistory()&&m.frame.poseHistory!==undefined)||(movement?.wantsHistory&&m.frame.movementHistory!==undefined)||(jumpInspector?.wantsHistory&&m.frame.jumpStats!==undefined);
++      const changed = !frame || frame.time !== m.frame.time || (photoMode?.active&&m.stepEpoch!==undefined) || ((aimHistoryEnabled||aimTelemetry?.enabled)&&m.frame.aimHistory!==undefined)||(hltvRecoilEstimateEnabled&&m.frame.hltvRecoilEstimate!==undefined)||(wantsPoseHistory()&&m.frame.poseHistory!==undefined)||(movement?.wantsHistory&&m.frame.movementHistory!==undefined)||(playerActions.wantsJumpHistory&&m.frame.estimatedJump!==undefined)||(jumpInspector?.wantsHistory&&m.frame.jumpStats!==undefined);
 +      frame = changed ? m.frame : frame;
 +      if(examplePlan&&!examplePlan.positionValidated&&frame){
 +        examplePlan.positionValidated=true;
@@ -12806,7 +12806,7 @@ index 0000000..1a9b96b
 +}
 +function aimHistoryRequest(){
 + const followed=observedTarget(frame,selected,chase),observed=followed?.slot||(!freeCamera.active&&!directorView?selected:0)||0;
-+ const extra={...(wantsPoseHistory()&&observed>0?{poseHistoryMs:wantsPlayerTrail()?PLAYER_TRAIL_MS:POSE_HISTORY_MS,poseHistorySlot:observed}:{}),...(movement?.wantsHistory&&observed>0?{movementSlot:observed}:{}),...(jumpInspector?.wantsHistory&&observed===meta?.localSlot?{jumpSlot:observed,jumpResets:radarRoundStarts}:{})};
++ const extra={...(wantsPoseHistory()&&observed>0?{poseHistoryMs:wantsPlayerTrail()?PLAYER_TRAIL_MS:POSE_HISTORY_MS,poseHistorySlot:observed}:{}),...(movement?.wantsHistory&&observed>0?{movementSlot:observed}:{}),...(meta?.hltv&&playerActions.wantsJumpHistory&&observed>0?{playerActionSlot:observed}:{}),...(jumpInspector?.wantsHistory&&observed===meta?.localSlot?{jumpSlot:observed,jumpResets:radarRoundStarts}:{})};
 + if(chase||directorView||freeCamera.active)return extra;
 + const target=observedTarget(frame,selected,false),slot=target?.slot||selected||0;
 + return {...extra,...((aimHistoryEnabled||mode3d&&aimTelemetry?.enabled)?{aimHistoryMs:aimTelemetry?.enabled?AIM_TELEMETRY_MS:aimHistoryMs,aimHistorySlot:slot,aimHistoryPov:meta?.hltv===false&&(!selected||selected===meta.localSlot)}:{}),...(hltvRecoilEstimateEnabled&&!replayPunch&&meta?.hltv?{hltvRecoilSlot:slot}:{})};
@@ -13081,6 +13081,9 @@ index 0000000..1a9b96b
 +    const key=`pose:${frame.time}:${followed.slot}`;if(key!==reviewDataRetry){reviewDataRetry=key;urgentFrame=true;request();}
 +  }
 +  updateRecordedSettings(meta,recordedSettingsEvidence,frame,followed,state.fov[followed?.slot]);
++  if(meta.hltv&&playerActions.wantsJumpHistory&&followed?.slot>0&&frame.estimatedJump?.slot!==followed.slot&&!playing&&!pending){
++    const key=`${frame.sampleTime}:${followed.slot}`;if(key!==actionJumpRetry){actionJumpRetry=key;urgentFrame=true;request();}
++  }
 +  playerActions.update(meta,frame,followed,chase||!!directorView);povAnalysis.update(meta,frame,followed,chase||!!directorView,state);
 +  const displayedSlot=followed?.slot??0;
 +  updateBombHeader(state,now,displayedSlot,allRows);
@@ -13967,7 +13970,7 @@ index 0000000..1a9b96b
 +  $("gazeBeams").checked=replayGazeBeams;
 +  hudMode=state.hud;$("hudMode").value=hudMode;
 +  aimHistoryRetry="";hltvRecoilRetry="";syncAimReviewControls();applyHudMode();
-+  measurement?.sync();aimTelemetry?.setActive(next==="review");movement?.refreshLayout();jumpInspector?.refresh();jumpRetry=movementRetry=reviewDataRetry="";
++  measurement?.sync();aimTelemetry?.setActive(next==="review");movement?.refreshLayout();jumpInspector?.refresh();actionJumpRetry=jumpRetry=movementRetry=reviewDataRetry="";
 +  if(meta&&(aimHistoryEnabled||aimTelemetry?.enabled||hltvRecoilEstimateEnabled||wantsPlayerTrail()||next==="review"&&(geometry?.state().history||movement?.wantsHistory||jumpInspector?.wantsHistory))){urgentFrame=true;request();}
 +  performancePanel?.sync();draw();if(meta)shortcutNotice(next[0].toUpperCase()+next.slice(1)+" profile");
 +}
@@ -14795,10 +14798,10 @@ index 0000000..693fd8c
 +};
 diff --git a/web/replay-aim-history.js b/web/replay-aim-history.js
 new file mode 100644
-index 0000000..96d25e5
+index 0000000..d70ce6c
 --- /dev/null
 +++ b/web/replay-aim-history.js
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,127 @@
 +// A trajectory of recorded viewing directions, not reconstructed mouse input.
 +export const AIM_HISTORY_DEFAULT=500;
 +export const aimHistoryLength=value=>Math.max(100,Math.min(1500,Math.round(Number(value)||AIM_HISTORY_DEFAULT)));
@@ -14807,6 +14810,42 @@ index 0000000..96d25e5
 +const dot=(a,b)=>a.reduce((s,n,i)=>s+n*b[i],0);
 +const distance=(a,b)=>Math.hypot(...a.map((n,i)=>n-b[i]));
 +export function angleBasis(angles){const [p,y,r]=angles.map(rad),sp=Math.sin(p),cp=Math.cos(p),sy=Math.sin(y),cy=Math.cos(y),sr=Math.sin(r),cr=Math.cos(r);return {forward:[cp*cy,cp*sy,-sp],right:[-sr*sp*cy+cr*sy,-sr*sp*sy-cr*cy,-sr*cp],up:[cr*sp*cy+sr*sy,cr*sp*sy-sr*cy,cr*cp]};}
++// Shortest angle between recorded viewing rays: wrap-safe and independent
++// of viewport scale, perspective, FOV, roll, or playback speed.
++export function directionAngle(a,b){
++ if(!vector(a)||!vector(b))return null;
++ const u=angleBasis(a).forward,v=angleBasis(b).forward;
++ const cross=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
++ return Math.atan2(Math.hypot(...cross),dot(u,v))*180/Math.PI;
++}
++const speedStops=[[0,[246,248,255]],[180,[255,224,121]],[540,[255,146,69]],[1080,[255,65,57]]];
++// A fixed continuous color scale for average direction speed (degrees/second).
++// The upper anchor saturates color, not the measured angular speed.
++export function aimSpeedColor(rate){
++ if(!Number.isFinite(rate)||rate<=0)return speedStops[0][1].slice();
++ for(let i=1;i<speedStops.length;i++){const [hi,b]=speedStops[i],[lo,a]=speedStops[i-1];
++  if(rate<=hi){const t=(rate-lo)/(hi-lo);return a.map((n,j)=>Math.round(n+(b[j]-n)*t));}
++ }
++ return speedStops.at(-1)[1].slice();
++}
++// Each sample gets the average angular speed from its older, adjacent
++// recorded sample; no presented/interpolated camera pose enters this map.
++// An invalid interval breaks the chain rather than bridging missing data.
++export function recordedAimSpeeds(frameMarks,now=Infinity){
++ const rates=new Map();let newer=null;
++ // frameMarks are newest first, exactly like the history line. Keep its
++ // first sample at duplicate timestamps, so angle and color refer to the
++ // same stored point.
++ for(const row of frameMarks){
++  if(!Number.isFinite(row.time)||row.time>now+1e-5||!vector(row.angles)){newer=null;continue;}
++  if(newer){const dt=newer.time-row.time;
++   if(dt>=-1e-5&&dt<=1e-5)continue;
++   if(dt>1e-5&&dt<=.140001){const angle=directionAngle(row.angles,newer.angles);if(Number.isFinite(angle))rates.set(newer.time,angle/dt);}
++  }
++  newer=row;
++ }
++ return rates;
++}
 +// GoldSrc player model stores -1/3 of the model eye pitch; match renderer.
 +export function recordedModelAngles(a){if(!vector(a))return null;const p=((a[0]+180)%360+360)%360-180;return [clamp(-3*p,-89,89),a[1],a[2]];}
 +const cleanClient=(p)=>vector(p?.clientAngles)&&Math.abs(p.clientAngles[0])<=90.1&&Math.abs(p.clientAngles[2])<=45&&vector(p.angles)&&p.clientAngles.every((v,i)=>Math.abs(((v-p.angles[i]+180)%360+360)%360-180)<=90)?p.clientAngles:null;
@@ -14873,11 +14912,11 @@ index 0000000..96d25e5
 + clearAimHistoryData(canvas);
 + const history=aimHistoryPoints(frame,camera,slot,duration,removePunch);if(!history)return;
 + const {points,seconds,source}=history,c=canvas.getContext('2d'),w=canvas.width,h=canvas.height,ratio=w/Math.max(1,canvas.clientWidth||w);
-+ let count=0;const projected=[];let newest=null;c.save();c.lineCap='round';c.lineJoin='round';
++ const rates=recordedAimSpeeds(history.frameMarks,frame.time);const speeds=[];let count=0;const projected=[];let newest=null;c.save();c.lineCap='round';c.lineJoin='round';
 + if(camera.fov<=44){c.beginPath();c.arc(w/2,h/2,h*7/16,0,Math.PI*2);c.clip();}
 + for(let i=points.length-1;i>0;i--){const a=projectAimDirection(points[i].angles,camera,w,h),b=projectAimDirection(points[i-1].angles,camera,w,h);if(!a||!b||Math.hypot(a[0]-b[0],a[1]-b[1])>Math.hypot(w,h)*.7)continue;
 +  const fade=clamp(1-(frame.time-(points[i].time+points[i-1].time)/2)/seconds,0,1);if(fade<=0||Math.hypot(a[0]-b[0],a[1]-b[1])<.15)continue;
-+  c.strokeStyle=`rgba(210,240,255,${.18+.63*fade})`;c.lineWidth=(.45+.85*fade)*ratio;c.beginPath();c.moveTo(...a);c.lineTo(...b);c.stroke();count++;const segment=[a,b].map(p=>p.map(n=>Math.round(n/ratio*100)/100));if(projected.length<8)projected.push(segment);newest=segment;
++  const rate=rates.get(points[i-1].time)??null;const rgb=aimSpeedColor(rate);c.strokeStyle=`rgba(${rgb.join(",")},${.18+.63*fade})`;c.lineWidth=(.45+.85*fade)*ratio;c.beginPath();c.moveTo(...a);c.lineTo(...b);c.stroke();count++;const segment=[a,b].map(p=>p.map(n=>Math.round(n/ratio*100)/100));if(projected.length<8)projected.push(segment);newest=segment;if(speeds.length===16)speeds.shift();speeds.push({time:points[i-1].time,rate:rate===null?null:Math.round(rate*100)/100,rgb});
 + }
 + // Draw a tiny dot only for real stored samples, never the interpolated endpoint.
 + let marks=0;
@@ -14885,11 +14924,11 @@ index 0000000..96d25e5
 +  const p=projectAimDirection(row.angles,camera,w,h),fade=clamp(1-(frame.time-row.time)/seconds,0,1);
 +  if(!p||fade<=0||p[0]<0||p[0]>w||p[1]<0||p[1]>h)continue;
 +  if(camera.fov<=44&&Math.hypot(p[0]-w/2,p[1]-h/2)>h*7/16)continue;
-+  c.fillStyle=`rgba(222,246,255,${.22+.68*fade})`;c.beginPath();c.arc(p[0],p[1],(.60+.35*fade)*ratio,0,Math.PI*2);c.fill();marks++;
++  const rgb=aimSpeedColor(rates.get(row.time));c.fillStyle=`rgba(${rgb.join(",")},${.22+.68*fade})`;c.beginPath();c.arc(p[0],p[1],(.60+.35*fade)*ratio,0,Math.PI*2);c.fill();marks++;
 + }
-+ c.restore();canvas.dataset.aimHistoryFrameMarks=String(marks);canvas.dataset.aimHistorySource=source;canvas.dataset.aimHistorySampled=String(history.sampled);canvas.dataset.aimHistoryStoredCount=String(history.storedCount??points.length);canvas.dataset.aimHistorySegments=String(count);if(newest&&projected.at(-1)!==newest)projected.push(newest);canvas.dataset.aimHistoryPoints=JSON.stringify(projected);canvas.dataset.aimHistoryHead=JSON.stringify(projectAimDirection(camera.angles,camera,w,h).map(n=>Math.round(n/ratio*100)/100));
++ c.restore();canvas.dataset.aimHistoryFrameMarks=String(marks);canvas.dataset.aimHistorySpeeds=JSON.stringify(speeds);canvas.dataset.aimHistorySource=source;canvas.dataset.aimHistorySampled=String(history.sampled);canvas.dataset.aimHistoryStoredCount=String(history.storedCount??points.length);canvas.dataset.aimHistorySegments=String(count);if(newest&&projected.at(-1)!==newest)projected.push(newest);canvas.dataset.aimHistoryPoints=JSON.stringify(projected);canvas.dataset.aimHistoryHead=JSON.stringify(projectAimDirection(camera.angles,camera,w,h).map(n=>Math.round(n/ratio*100)/100));
 +}
-+export function clearAimHistoryData(canvas){for(const key of ['aimHistorySource','aimHistorySegments','aimHistoryPoints','aimHistorySampled','aimHistoryStoredCount','aimHistoryHead','aimHistoryFrameMarks'])delete canvas.dataset[key];}
++export function clearAimHistoryData(canvas){for(const key of ['aimHistorySource','aimHistorySegments','aimHistoryPoints','aimHistorySampled','aimHistoryStoredCount','aimHistoryHead','aimHistoryFrameMarks','aimHistorySpeeds'])delete canvas.dataset[key];}
 diff --git a/web/replay-aim-telemetry.css b/web/replay-aim-telemetry.css
 new file mode 100644
 index 0000000..6bc7112
@@ -14930,12 +14969,12 @@ index 0000000..6bc7112
 +#viewer .aim-telemetry-panel { pointer-events:auto; }
 diff --git a/web/replay-aim-telemetry.js b/web/replay-aim-telemetry.js
 new file mode 100644
-index 0000000..4297b23
+index 0000000..9fee908
 --- /dev/null
 +++ b/web/replay-aim-telemetry.js
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,202 @@
 +import {preciseClock} from "./replay-time.js";
-+import {aimHistoryPoints,angleBasis} from "./replay-aim-history.js";
++import {aimHistoryPoints,directionAngle} from "./replay-aim-history.js";
 +
 +// A telemetry interval joins two recorded angles. Never append the presented
 +// (possibly interpolated, bobbed, punched or estimated) camera as a sample.
@@ -14943,12 +14982,7 @@ index 0000000..4297b23
 +const wrap=a=>((a+180)%360+360)%360-180;
 +const validAngles=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
 +const finite=(n,d=1)=>Number.isFinite(n)?n.toFixed(d):"—";
-+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-+export function directionAngle(a,b){
-+  const u=angleBasis(a).forward,v=angleBasis(b).forward;
-+  return Math.atan2(Math.hypot(...cross(u,v)),dot(u,v))*180/Math.PI;
-+}
++export {directionAngle};
 +// Two stored samples can be compared without asserting a continuous path.
 +export function compareAimReference(a,b){
 +  if(!a||!b||!a.identity||a.identity!==b.identity||a.source!==b.source||!validAngles(a.angles)||!validAngles(b.angles)||!Number.isFinite(a.time)||!Number.isFinite(b.time))return null;
@@ -20247,10 +20281,10 @@ index 0000000..42b39ed
 +}
 diff --git a/web/replay-layout.js b/web/replay-layout.js
 new file mode 100644
-index 0000000..3a48be1
+index 0000000..3a5757e
 --- /dev/null
 +++ b/web/replay-layout.js
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,229 @@
 +import {setControl} from "./replay-ui.js";
 +
 +const get=id=>document.getElementById(id);
@@ -20350,7 +20384,11 @@ index 0000000..3a48be1
 + const analysis=group(pageMap.review,"Aim & camera");
 + const quickHome=element("div",{id:"reviewQuickHome",class:"review-quick-home"});
 + const quick=[get("aimReviewControls"),labelOf("aimHistoryToggle")];move(quickHome,...quick);analysis.append(quickHome);
-+ move(analysis,labelOf("aimHistoryMs"),get("aimHistoryStatus"),labelOf("gazeBeams"),labelOf("povAnalysisToggle"));
++ move(analysis,labelOf("aimHistoryMs"),get("aimHistoryStatus"));
++ const speedLegend=element("small",{class:"aim-speed-legend",title:"Average angular speed between stored viewing directions. White 0°/s, yellow 180°/s, orange 540°/s, red 1080°/s and above. Unmeasured endpoints remain neutral. Color is not a cheat verdict."});
++ speedLegend.append(element("span",{class:"aim-speed-gradient","aria-hidden":"true"}),element("span",{},"Aim speed · 0 → 1080+°/s"));
++ analysis.append(speedLegend);
++ move(analysis,labelOf("gazeBeams"),labelOf("povAnalysisToggle"));
 + const loopGroup=group(pageMap.review,"Repeat a segment"); onReviewLoop(loopGroup);
 + const loopShortcut=button("reviewLoopOpen","A–B");loopShortcut.title="Repeat a segment (Shift+I / Shift+O / Shift+L)";loopShortcut.setAttribute("aria-label","Repeat a segment");reviewStrip.append(loopShortcut);
 + const analysisDock=element("aside",{id:"reviewAnalysisDock",class:"review-analysis-dock","aria-label":"Review telemetry panels"});const analysisField=viewer.querySelector(".field");analysisField.append(analysisDock);
@@ -22677,14 +22715,70 @@ index 0000000..74ca7fd
 +};
 diff --git a/web/replay-player-actions.js b/web/replay-player-actions.js
 new file mode 100644
-index 0000000..b54d53a
+index 0000000..36f4361
 --- /dev/null
 +++ b/web/replay-player-actions.js
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,148 @@
 +import {recordedCameraPlayer} from "./replay-hud.js";
++import {movementAdjacent} from "./replay-movement-fog.js";
 +// Display conventional game-action names, not the recorder's physical binds.
 +// HLTV provides movement poses, not the client's command buttons.
 +const BUTTONS={W:3,A:9,S:4,D:10,Space:1,Ctrl:2,M1:0,M2:11,E:5,R:13};
++// A remote entity pose carries no ground, ladder or button state. This is a
++// conservative motion cue, NOT a reconstruction of +jump. Require a positive
++// impulse AND a subsequent gravity-shaped trajectory. Never hold Space
++// throughout an airborne arc. Replay history, not render-frame deltas, makes
++// this identical while seeking, pausing, or playing at a different speed.
++const JUMP_PULSE=.24;
++export function inferHltvJump(rows,at,cutoff=-Infinity){
++ if(!Array.isArray(rows)||!Number.isFinite(at)||rows.at(-1)?.time!==at||at<cutoff)return null;
++ // Reject a gap, absent/dead entity, slot identity change, crouch transition
++ // or teleport instead of connecting unrelated positions. Crouch changes
++ // the model origin independently of motion, so do not score across them.
++ let first=rows.length-1;
++ const valid=r=>r?.sample?.source==="storedEntityPose"&&Number.isInteger(r.sample.identity)&&
++   [0,1].includes(r.sample.hull)&&Array.isArray(r.sample.origin)&&r.sample.origin.length===3&&
++   r.sample.origin.every(Number.isFinite)&&r.time>=cutoff;
++ if(!valid(rows.at(-1)))return null;
++ while(first>0&&valid(rows[first-1])&&movementAdjacent(rows[first-1],rows[first])&&
++       rows[first-1].sample.hull===rows[first].sample.hull&&
++       rows[first].time-rows[first-1].time<=.17&&at-rows[first-1].time<=.9)first--;
++ const recent=rows.slice(first);
++ // Select measurements about 45–150 ms apart to avoid taking noisy
++ // finite differences of 100+ Hz snapshots. No interpolation or lookahead.
++ const samples=[recent.at(-1)];
++ for(let i=recent.length-2;i>=0;i--){
++  if(samples[0].time-recent[i].time>=.043)samples.unshift(recent[i]);
++ }
++ const segments=[];
++ for(let i=1;i<samples.length;i++){
++  const a=samples[i-1],b=samples[i],dt=b.time-a.time;
++  if(dt>.22){segments.push(null);continue;}
++  const v=b.sample.origin.map((x,j)=>(x-a.sample.origin[j])/dt);
++  const speed=Math.hypot(v[0],v[1]);
++  segments.push(speed<=500&&Math.abs(v[2])<=550?{t:b.time,mid:(a.time+b.time)/2,v,speed}:null);
++ }
++ const gravity=(a,b)=>{const accel=(a.v[2]-b.v[2])/(b.mid-a.mid);return accel>=280&&accel<=1550;};
++ const hDelta=(a,b)=>Math.hypot(a.v[0]-b.v[0],a.v[1]-b.v[1]);
++ for(let i=segments.length-2;i>=1;i--){
++  const prior=segments[i-1],takeoff=segments[i],next=segments[i+1];
++  if(!prior||!takeoff||!next||at-next.t>JUMP_PULSE)break;
++  // Do not carry the highlight across later implausible intervals.
++  if(segments.slice(i+2).some(x=>!x))break;
++  const z=takeoff.v[2],before=prior.v[2],after=next.v[2];
++  const up=before<=100&&z>=125&&z-before>=120&&after>=30&&gravity(takeoff,next);
++  if(up)return {kind:"upward",time:takeoff.t,confirmedAt:next.t};
++  // A ladder itself cannot be identified from remote poses. A sustained
++  // near-vertical climb followed by a sudden lateral launch and gravity
++  // is a jump-like departure candidate, not proof of ladder contact.
++  const earlier=segments[i-2];
++  const climb=earlier&&earlier.v[2]>=80&&prior.v[2]>=80&&
++    Math.abs(earlier.v[2]-prior.v[2])<=75&&earlier.speed<=80&&prior.speed<=80;
++  const lateral=takeoff.speed>=150&&hDelta(prior,takeoff)>=150&&next.speed>=100&&hDelta(takeoff,next)<=100;
++  if(climb&&lateral&&gravity(takeoff,next))return {kind:"climbDeparture",time:takeoff.t,confirmedAt:next.t};
++ }
++ return null;
++}
 +export function playerActionState(meta,frame,player,third=false){
 + const unavailable={source:"unavailable",label:"No recorded input",keys:{},fire:false};
 + if(!meta||!frame||!player||!player.slot)return unavailable;
@@ -22707,12 +22801,15 @@ index 0000000..b54d53a
 +  Object.assign(keys,{W:forward>limit,S:forward<-limit,D:right>limit,A:right<-limit});
 + }
 + if(player.hull===0||player.hull===1)keys.Ctrl=player.hull===1;
++ const jump=frame.estimatedJump?.slot===player.slot&&frame.estimatedJump.sampleTime===frame.sampleTime?
++   frame.estimatedJump.estimate:null;
++ if(jump&&["upward","climbDeparture"].includes(jump.kind))keys.Space=true;
 + const event=player.viewEvent,age=frame.time-event?.time;
 + const fire=event?.fire===true&&Number.isFinite(age)&&age>=0&&age<=.18;
 + if(!Object.keys(keys).length&&!fire)return unavailable;
-+ return {source:"estimated",label:"Estimated movement",keys,fire};
++ return {source:"estimated",label:"Estimated movement",keys,fire,...(jump?{jump:jump.kind}:{})};
 +}
-+export function createPlayerActions(){
++export function createPlayerActions({onChange=()=>{}}={}){
 + let enabled=false,checkbox,overlay,label,fire,keys={},last="",latest=null;
 + const spoken={W:"Move forward",A:"Strafe left",S:"Move backward",D:"Strafe right",Ctrl:"Crouch",Space:"Jump",M1:"Primary attack",M2:"Secondary attack",E:"Use",R:"Reload"};
 + const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};
@@ -22721,7 +22818,7 @@ index 0000000..b54d53a
 +  const settings=document.querySelector("#observerSettings .observer-advanced"),field=document.querySelector("#viewer .field");
 +  if(!settings||!field)return false;
 +  const line=make("label","","Player actions");
-+  line.title="Show recorded POV buttons or clearly estimated HLTV movement (K). Conventional labels, not physical binds.";
++  line.title="Show recorded POV actions or estimated HLTV movement (K). Dashed Space marks a jump-like impulse, not a recorded keypress. Conventional labels, not physical binds.";
 +  checkbox=make("input");checkbox.type="checkbox";checkbox.id="playerActionsToggle";line.append(checkbox);settings.prepend(line);
 +  overlay=make("div","player-actions");overlay.id="playerActions";overlay.hidden=true;overlay.setAttribute("role","group");overlay.setAttribute("aria-label","Observed player game actions");
 +  label=make("div","player-actions-source");
@@ -22739,7 +22836,7 @@ index 0000000..b54d53a
 +   const height=card.hidden?0:card.offsetHeight;
 +   overlay.style.setProperty("--action-card-height",`${height}px`);
 +  }).observe(card);
-+  checkbox.addEventListener("change",()=>{enabled=checkbox.checked;draw();});
++  checkbox.addEventListener("change",()=>{enabled=checkbox.checked;draw();onChange(enabled);});
 +  return true;
 + }
 + function draw(){
@@ -22752,19 +22849,22 @@ index 0000000..b54d53a
 +  overlay.dataset.source=state.source;label.textContent=state.source==="estimated"?"Estimated":"";
 +  label.hidden=state.source!=="estimated";
 +  overlay.setAttribute("aria-label",state.source==="recorded"?"Recorded player actions (conventional keyboard labels)":"Estimated movement from recorded poses, not key presses");
-+  overlay.title=state.source==="recorded"?"Exact recorded action flags; key labels are conventional.":state.source==="estimated"?"Direction estimated from motion; Ctrl from the recorded hull. Jump, physical keys and attack buttons are unknown.":"No original input recorded for this player.";
++  overlay.title=state.source==="recorded"?"Exact recorded action flags; key labels are conventional.":state.source==="estimated"?"Direction estimated from motion; Ctrl from the recorded hull; dashed Space marks a jump-like impulse from poses. Original physical keys and attack buttons are unknown.":"No original input recorded for this player.";
 +  for(const [name,element] of Object.entries(keys)){
-+   const active=state.keys[name],status=active===undefined?"unknown":active?"active":"inactive";
++   const active=state.keys[name],jumpCue=name==="Space"&&state.source==="estimated"&&!!state.jump;
++   const status=jumpCue?"inferred":active===undefined?"unknown":active?"active":"inactive";
 +   element.dataset.state=status;element.textContent=active?name:"";
-+   element.setAttribute("aria-label",`${spoken[name]}: ${status}`);
++   element.title=jumpCue?(state.jump==="climbDeparture"?"Inferred jump-like departure after a climb; not a recorded keypress":"Inferred jump from recorded motion; not a recorded keypress"):"";
++   element.setAttribute("aria-label",jumpCue?element.title:`${spoken[name]}: ${status}`);
 +  }
 +  fire.hidden=!state.fire;fire.setAttribute("aria-label","Recorded fire event (not an attack button)");
 + }
 + return {
 +  update(meta,frame,player,third=false){latest=[meta,frame,player,third];draw();},
 +  refreshLayout(){draw();},
-+  toggle(){enabled=!enabled;ensure();if(checkbox)checkbox.checked=enabled;draw();return enabled;},
++  toggle(){enabled=!enabled;ensure();if(checkbox)checkbox.checked=enabled;draw();onChange(enabled);return enabled;},
 +  get enabled(){return enabled;},
++  get wantsJumpHistory(){const viewer=document.querySelector("#viewer");return enabled&&viewer?.dataset.hudMode!=="clean"&&viewer?.dataset.freeCamera!=="true";},
 + };
 +}
 diff --git a/web/replay-pov-analysis.js b/web/replay-pov-analysis.js
@@ -26321,10 +26421,10 @@ index 0000000..c4b729f
 +await fs.writeFile(new URL("parts.json",root), JSON.stringify(names)+"\n");
 diff --git a/web/style.css b/web/style.css
 new file mode 100644
-index 0000000..21dda39
+index 0000000..b462b10
 --- /dev/null
 +++ b/web/style.css
-@@ -0,0 +1,3492 @@
+@@ -0,0 +1,3497 @@
 +:root {
 +  font:
 +    15px system-ui,
@@ -28346,6 +28446,7 @@ index 0000000..21dda39
 +.player-action-key[data-state="active"]{background:#e5e9ec;color:#16202a;border-color:#fff}
 +.player-actions[data-source="estimated"] .player-action-key[data-state="active"]{background:#e1c38a;color:#251a0c;border-color:#ffe8b6}
 +.player-action-key[data-state="unknown"]{opacity:.42;border-style:dashed;background:transparent}
++.player-action-key[data-state="inferred"]{background:#e1c38a32;color:#ffe8b6;border:1px dashed #ffe8b6;pointer-events:auto;}
 +.player-actions-fire{position:absolute;left:0;bottom:calc(100% + 2px);color:#ffcf80;font:600 9px/12px system-ui;text-shadow:0 1px 3px #000}
 +#viewer:is(:fullscreen,.immersive) .player-actions{bottom:calc(var(--hud-controls,70px) + 17px + var(--action-card-height,0px));transition:bottom .24s ease;}
 +#viewer:is(:fullscreen,.immersive)[data-controls-idle="true"] .player-actions{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 7px + var(--action-card-height,0px));}
@@ -29817,6 +29918,10 @@ index 0000000..21dda39
 +.death-weapon .kill-modifier{width:13px;height:13px;flex-shrink:0;color:#e6edf4;}
 +.death-weapon .kill-modifier.headshot{color:#ecbd79;}
 +@media (max-width:700px),(max-width:1000px) and (max-height:480px){.death-weapon .kill-modifier{width:10px;height:10px;}}
++
++/* Aim trail speed legend exists only inside the disclosed Review controls. */
++.aim-speed-legend{display:flex;align-items:center;gap:6px;color:var(--muted,#aab8ca);font-size:10px;line-height:1.3}
++.aim-speed-gradient{width:44px;height:4px;flex:0 0 44px;border-radius:4px;background:linear-gradient(90deg,#f6f8ff 0%,#ffe079 16.666%,#ff9245 50%,#ff4139 100%)}
 diff --git a/web/test-adaptive-radar-browser.mjs b/web/test-adaptive-radar-browser.mjs
 new file mode 100644
 index 0000000..1fbd286
@@ -29915,10 +30020,10 @@ index 0000000..cf38cf6
 +}
 diff --git a/web/test-aim-history.mjs b/web/test-aim-history.mjs
 new file mode 100644
-index 0000000..2569650
+index 0000000..3e26606
 --- /dev/null
 +++ b/web/test-aim-history.mjs
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,39 @@
 +import assert from 'node:assert/strict';import {aimHistoryLength,aimHistoryPoints,projectAimDirection,recordedModelAngles} from './replay-aim-history.js';
 +assert.equal(aimHistoryLength(0),500);assert.equal(aimHistoryLength(3),100);assert.equal(aimHistoryLength(5000),1500);assert.deepEqual(recordedModelAngles([350,20,0]),[30,20,0]);
 +const camera={firstPersonPlayer:1,recorded:true,angles:[0,0,0],fov:90};assert.deepEqual(projectAimDirection([0,0,0],camera,1920,1080),[960,540]);assert.ok(projectAimDirection([0,10,0],camera,1920,1080)[0]<960);assert.ok(projectAimDirection([10,0,0],camera,1920,1080)[1]>540);assert.equal(projectAimDirection([0,180,0],camera,1920,1080),null);assert.ok(Math.abs(projectAimDirection([0,-179,0],{...camera,angles:[0,179,0]},1920,1080)[0]-960)<30);
@@ -29935,6 +30040,29 @@ index 0000000..2569650
 +console.log('PASS renderer projection, raw model pitch, exact endpoint, recorded own recoil subtraction, UID/camera cut/teleport/gap/round resets');
 +
 +const inputFrame={...frame,pov:{...frame.pov,clientAngles:[0,0,0]},aimHistory:{slot:1,rows:[row(1.7,[5,10,0],[0,0,0],{clientAngles:[0,8,0]}),row(1.8,[6,10,0],[0,0,0],{clientAngles:[0,9,0]}),row(1.9,[7,10,0],[0,0,0],{clientAngles:[0,10,0]})]}};const inputHistory=aimHistoryPoints(inputFrame,{...camera,punchSource:'recordedClientAngles'},1,500,true);assert.equal(inputHistory.source,'recordedClientAngles');assert.deepEqual(inputHistory.points[1].angles,[0,10,0]);assert.deepEqual(inputHistory.frameMarks[2].angles,[0,8,0]);assert.equal(aimHistoryPoints({...inputFrame,aimHistory:{slot:1,rows:[row(1.9)]}},{...camera,punchSource:'recordedClientAngles'},1,500,true).points.length,1);console.log('PASS recorded pre-shake history source and missing-data boundary');
++
++const {directionAngle,aimSpeedColor,recordedAimSpeeds,drawAimHistory,clearAimHistoryData}=await import('./replay-aim-history.js');
++assert.ok(Math.abs(directionAngle([0,179,0],[0,-179,0])-2)<1e-8);
++assert.ok(Math.abs(directionAngle([0,0,0],[10,0,120])-10)<1e-8);
++assert.equal(directionAngle([0,0,0],[0,NaN,0]),null);
++assert.deepEqual(aimSpeedColor(null),[246,248,255]);assert.deepEqual(aimSpeedColor(0),[246,248,255]);
++assert.deepEqual(aimSpeedColor(180),[255,224,121]);assert.deepEqual(aimSpeedColor(540),[255,146,69]);assert.deepEqual(aimSpeedColor(1080),[255,65,57]);assert.deepEqual(aimSpeedColor(2880),[255,65,57]);
++assert.deepEqual(aimSpeedColor(360),[255,185,95]);
++const marks=[{time:1.04,angles:[0,1.8,0]},{time:1.02,angles:[0,-179,0]},{time:1.01,angles:[0,179,0]}];
++const rates=recordedAimSpeeds(marks,1.04);assert.equal(rates.size,2);assert.ok(Math.abs(rates.get(1.02)-200)<1e-8);assert.ok(rates.get(1.04)>8000);
++const badGap=recordedAimSpeeds([{time:1.2,angles:[0,30,0]},{time:1.0,angles:[0,0,0]}]);assert.equal(badGap.size,0);
++const badSample=recordedAimSpeeds([{time:1.12,angles:[0,30,0]},{time:1.1,angles:[NaN,0,0]},{time:1.09,angles:[0,0,0]}]);assert.equal(badSample.size,0);
++const duplicate=recordedAimSpeeds([{time:1.01,angles:[0,2,0]},{time:1,angles:[0,50,0]},{time:1,angles:[0,0,0]}]);assert.equal(duplicate.size,1);assert.ok(Math.abs(duplicate.get(1.01)-4800)<1e-8);
++
++const renderFrame={...frame,time:2,aimHistory:{slot:1,rows:[row(1.82,[0,0,0]),row(1.86,[0,1,0]),row(1.9,[0,8,0]),row(1.94,[0,30,0]),row(1.948,[0,40,0])]}};
++const colorCtx={save(){},restore(){},clip(){},beginPath(){},moveTo(){},lineTo(){},arc(){},stroke(){},fill(){}};
++const mockCanvas={dataset:{},width:1200,height:800,clientWidth:1200,getContext:()=>colorCtx};
++drawAimHistory(mockCanvas,renderFrame,{...camera,angles:[0,12,0]},1,500);
++const rendered=JSON.parse(mockCanvas.dataset.aimHistorySpeeds);
++assert.ok(rendered.some(x=>x.rate===25));assert.ok(rendered.some(x=>x.rate===175));assert.ok(rendered.some(x=>x.rate===550));assert.ok(rendered.some(x=>x.rate===1250));assert.equal(rendered.at(-1).rate,null,'presented endpoint is not a recorded velocity interval');
++for(const point of rendered.filter(p=>p.rate!==null))assert.deepEqual(point.rgb,aimSpeedColor(point.rate));
++clearAimHistoryData(mockCanvas);assert.equal(mockCanvas.dataset.aimHistorySpeeds,undefined);
++console.log('PASS continuous fixed speed palette, shortest angles, true sample-time deltas, no invalid-gap or presented-endpoint inference');
 diff --git a/web/test-aim-layer-browser.mjs b/web/test-aim-layer-browser.mjs
 new file mode 100644
 index 0000000..b75ca74
@@ -30076,6 +30204,71 @@ index 0000000..fc27f4d
 +assert.equal(draw(player,firing,true,true).dataset.aim,'none');assert.equal(draw(player,firing,true,false,{flags:64},true).dataset.aim,'none');
 +assert.deepEqual(draw(moving,firing,false),draw(moving,firing,false));
 +console.log('PASS No Spread fixes reticle only, preserves scopes and HUD flags, default dynamic geometry unchanged');
+diff --git a/web/test-aim-speed-browser.mjs b/web/test-aim-speed-browser.mjs
+new file mode 100644
+index 0000000..cfd40b1
+--- /dev/null
++++ b/web/test-aim-speed-browser.mjs
+@@ -0,0 +1,59 @@
++import {chromium} from "playwright";
++import {readFile,mkdir,writeFile} from "node:fs/promises";
++import {spawn} from "node:child_process";
++import path from "node:path";
++import assert from "node:assert/strict";
++const out=process.env.REPLAY_TEST_OUT||"/tmp/replay-layer-modes",cache=process.env.REPLAY_ASSETS,fixture=process.env.REPLAY_DEM||process.env.REPLAY_HLTV;
++assert(cache&&fixture&&process.env.CHROMIUM&&process.env.REPLAY_URL,"Set REPLAY_ASSETS, REPLAY_DEM (or REPLAY_HLTV), CHROMIUM and REPLAY_URL");
++await mkdir(out,{recursive:true});await mkdir(cache,{recursive:true});
++const stock="https://raw.githubusercontent.com/hlds-run/goldsrc-builds/web-assets-v1/stock-assets/v1/";
++const manifestBytes=await readFile(path.join(cache,"manifest.json")),manifest=JSON.parse(manifestBytes);
++const pending=new Map(),run=(cmd,args)=>new Promise((resolve,reject)=>{const p=spawn(cmd,args,{stdio:"ignore"});p.on("error",reject);p.on("exit",c=>c===0?resolve():reject(Error(cmd+" exit "+c)));});
++async function asset(key){
++ if(key==="manifest.json")return manifestBytes;
++ if(!manifest.files[key]||! /^(models\/|gfx\/env\/|sprites\/|wads\/|maps\/)/.test(key))return null;
++ const dest=path.join(cache,key);try{return await readFile(dest);}catch{}
++ if(!pending.has(key))pending.set(key,(async()=>{try{await mkdir(path.dirname(dest),{recursive:true});await run("curl",["-fsSL","--max-time","25","--retry","1",stock+key,"-o",dest]);const b=await readFile(dest);if(b.length!==manifest.files[key].bytes)return null;return b;}catch{return null;}})());
++ return pending.get(key);
++}
++const browser=await chromium.launch({executablePath:process.env.CHROMIUM,args:["--no-sandbox","--disable-dev-shm-usage","--enable-unsafe-swiftshader","--use-angle=swiftshader","--enable-unsafe-webgpu","--enable-features=Vulkan","--use-vulkan=swiftshader"]});
++async function page(mobile=false){
++ const p=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1280,height:800},deviceScaleFactor:1,hasTouch:mobile,isMobile:mobile,acceptDownloads:true});
++ p.on("pageerror",e=>console.log("ERROR",e.message));
++ await p.route(stock+"**",async route=>{const key=route.request().url().slice(stock.length),body=await asset(key);return route.fulfill(body?{body,contentType:key==="manifest.json"?"application/json":"application/octet-stream",headers:{"Access-Control-Allow-Origin":"*"}}:{status:404});});
++ await p.addInitScript(()=>{localStorage.setItem("replay-lab:fullscreen-on-rotation","false");});
++ await p.goto(process.env.REPLAY_URL);return p;
++}
++async function set(p,id,v){await p.locator(id).evaluate((e,v)=>{e.value=String(v);e.dispatchEvent(new Event("change",{bubbles:true}));},v);}
++async function seek(p,t,render=true){await p.locator("#seek").evaluate((e,t)=>{e.step="any";e.value=String(t);e.dispatchEvent(new Event("input",{bubbles:true}));},t);
++ if(render)await p.waitForFunction(t=>Math.abs(Number(document.querySelector("#view3d").dataset.replayFrameTime)-t)<.05,t,{timeout:120000});
++ else await p.waitForTimeout(150);
++}
++async function load(p,file,t,slot,backend,bsp=null){
++ await p.locator("#demo").setInputFiles(file);
++ await p.waitForFunction(()=>!document.querySelector("#protocolToggle").disabled,null,{timeout:150000});
++ if(bsp)await p.locator("#bsp").setInputFiles(bsp);
++ await p.waitForFunction(()=>!document.querySelector("#view3").disabled,null,{timeout:120000});
++ await seek(p,t,false);
++ if(slot)await p.locator(".player[data-slot='"+slot+"']:not([disabled])").click();
++ await set(p,"#gpuBackend",backend);
++ await p.locator("#view3").click();
++ await p.waitForFunction(t=>Math.abs(Number(document.querySelector("#view3d").dataset.replayFrameTime)-t)<.05,t,{timeout:120000});
++ await p.waitForTimeout(500);
++}
++async function still(p,name){await p.screenshot({path:out+"/"+name+".png",animations:"disabled"});console.log("STILL",name);}
++async function frames(p,name,count,action){const d=out+"/"+name;await mkdir(d,{recursive:true});for(let i=0;i<count;i++){await action(i);await p.screenshot({path:d+"/"+String(i).padStart(3,"0")+".png",animations:"disabled"});}console.log("FRAMES",name,count);}
++const trail=p=>p.locator("#hudAim").evaluate(e=>({source:e.dataset.aimHistorySource,count:+e.dataset.aimHistorySegments,rates:JSON.parse(e.dataset.aimHistorySpeeds||"[]"),markers:+e.dataset.aimHistoryFrameMarks}));
++async function waitTrail(p){await p.waitForFunction(()=>+document.querySelector("#hudAim").dataset.aimHistorySegments>1&&JSON.parse(document.querySelector("#hudAim").dataset.aimHistorySpeeds||"[]").some(x=>x.rate!==null&&x.rate>0),null,{timeout:30000});return trail(p);}
++try{
++ const p=await page();const t=+(process.env.REPLAY_TIME||process.env.REPLAY_HLTV_TIME||131.2),slot=+(process.env.REPLAY_SLOT||process.env.REPLAY_HLTV_SLOT||6);
++ await load(p,fixture,t,slot,process.env.BACKEND||"webgl2");
++ await p.locator("#profile-review").click();await p.locator("#aimHistoryToggle").check();const a=await waitTrail(p);
++ assert.equal(a.source,process.env.REPLAY_AIM_SOURCE||"recordedModelPose");assert.equal(a.rates.length,Math.min(16,a.count));assert(a.rates.every(x=>x.rgb.length===3&&x.rgb.every(v=>Number.isInteger(v)&&v>=0&&v<=255)));assert(a.markers>0);
++ console.log("Actual recorded viewing-direction speed samples:",a.rates);
++ await p.screenshot({path:path.join(out,"aim-speed.png")});
++ await seek(p,t+.7);await seek(p,t);const b=await waitTrail(p);assert.deepEqual(a,b);
++ await p.keyboard.press("e");assert.deepEqual(await waitTrail(p),a,"playback speed does not alter paused trail measurements");
++ await p.locator("#aimHistoryToggle").uncheck();await p.waitForFunction(()=>!document.querySelector("#hudAim").dataset.aimHistorySpeeds,null,{timeout:30000});
++ console.log("PASS real DEM colored aim trajectory, actual speed intervals and seek/rewind/speed invariance, opt-in Off");await p.close();
++}finally{await browser.close();}
 diff --git a/web/test-aim-telemetry-browser.mjs b/web/test-aim-telemetry-browser.mjs
 new file mode 100644
 index 0000000..40ffebc
@@ -33462,6 +33655,77 @@ index 0000000..ebd3f6c
 + assert.equal(await non.locator(".headshot").count(),0,"non-headshot must not receive the icon");
 + assert.deepEqual(errors,[]);console.log("PASS genuine pinned Valve headshot symbol rendered on actual DeathMsg, absent on non-headshot");
 +}finally{await browser.close();}
+diff --git a/web/test-hltv-jump-browser.mjs b/web/test-hltv-jump-browser.mjs
+new file mode 100644
+index 0000000..c1b4b68
+--- /dev/null
++++ b/web/test-hltv-jump-browser.mjs
+@@ -0,0 +1,65 @@
++import fs from 'node:fs/promises';
++import assert from 'node:assert/strict';
++import {chromium} from 'playwright';
++const {REPLAY_URL='http://127.0.0.1:8809/',REPLAY_DEM,REPLAY_ASSETS,CHROMIUM}=process.env;
++assert.ok(REPLAY_DEM&&REPLAY_ASSETS);
++const assetRoot='https://raw.githubusercontent.com/hlds-run/goldsrc-builds/web-assets-v1/stock-assets/v1/';
++const browser=await chromium.launch({executablePath:CHROMIUM,args:['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage']});
++const errors=[];
++try {
++ const p=await browser.newPage({viewport:{width:1280,height:800}});
++ p.on('pageerror',e=>errors.push(e.message));
++ await p.route(assetRoot+'**',async r=>{
++  const name=r.request().url().slice(assetRoot.length);
++  const body=await fs.readFile(REPLAY_ASSETS+'/'+name).catch(()=>null);
++  return r.fulfill(body?{body,contentType:name==='manifest.json'?'application/json':'application/octet-stream',headers:{'Access-Control-Allow-Origin':'*'}}:{status:404});
++ });
++ await p.goto(REPLAY_URL);
++ await p.locator('#demo').setInputFiles(REPLAY_DEM);
++ await p.waitForFunction(()=>!document.querySelector('#protocolToggle').disabled&&!document.querySelector('#view3').disabled,null,{timeout:120000});
++ const seek=async t=>{
++  await p.locator('#seek').evaluate((e,t)=>{e.step='any';e.value=t;e.dispatchEvent(new Event('input',{bubbles:true}));},t);
++  await p.waitForTimeout(300);
++ };
++ const pick=()=>p.locator('.player[data-slot="5"]:not([disabled])').click();
++ const space=p.locator('#playerActions [data-action="Space"]');
++ // Na'Vi vs FX de_dust2: two sampled ballistic arcs from slot 5.
++ const initial=129.62;
++ await seek(initial);await pick();await p.locator('#view2').click();
++ await p.evaluate(()=>document.activeElement?.blur());await p.keyboard.press('k');
++ await p.waitForFunction(()=>document.querySelector('#playerActions [data-action="Space"]')?.dataset.state==='inferred',{},{timeout:20000});
++ assert.equal(await space.textContent(),'Space');
++ assert.match(await space.getAttribute('aria-label'),/not a recorded keypress/);
++ assert.equal(await p.locator('#playerActions').getAttribute('data-source'),'estimated');
++ await seek(129.97);
++ await p.waitForFunction(()=>document.querySelector('#playerActions [data-action="Space"]')?.dataset.state==='unknown');
++ assert.equal(await space.textContent(),'');
++ await seek(130.32);
++ await p.waitForFunction(()=>document.querySelector('#playerActions [data-action="Space"]')?.dataset.state==='inferred');
++ await seek(initial);
++ await p.waitForFunction(()=>document.querySelector('#playerActions [data-action="Space"]')?.dataset.state==='inferred');
++ // Return to the same paused time from a later position; must reproduce.
++ assert.match(await space.getAttribute('title'),/recorded motion/);
++ // Toggle while paused and seek to verify no stale state leaks.
++ await p.evaluate(()=>document.activeElement?.blur());await p.keyboard.press('k');
++ assert.equal(await p.locator('#playerActions').isVisible(),false);
++ await p.keyboard.press('k');await p.waitForFunction(()=>document.querySelector('#playerActions [data-action="Space"]')?.dataset.state==='inferred');
++ // During continuous slow playback the same candidate should appear
++ // without any manual seek, and disappear after the pulse expires.
++ await seek(129.31);await p.locator('#speed').selectOption('.125');
++ await p.locator('#play').click();
++ await p.waitForFunction(()=>document.querySelector('#playerActions [data-action="Space"]')?.dataset.state==='inferred',{},{timeout:20000});
++ await p.waitForFunction(()=>document.querySelector('#playerActions [data-action="Space"]')?.dataset.state==='unknown',{},{timeout:20000});
++ await p.locator('#play').click();await seek(initial);await p.locator('#speed').selectOption('1');
++ // A second renderer is not needed for this HUD element, but ensure visual
++ // state also persists in 3D and after resize.
++ await p.locator('#view3').click();
++ await p.waitForFunction(t=>Math.abs(+document.querySelector('#view3d').dataset.replayFrameTime-t)<.1,initial,{timeout:90000});
++ await p.setViewportSize({width:390,height:844});
++ assert.equal(await space.getAttribute('data-state'),'inferred');
++ await p.screenshot({path:'/tmp/hl-jump-inferred-phone.png'});
++ await p.setViewportSize({width:1280,height:800});
++ await p.screenshot({path:'/tmp/hl-jump-inferred-desktop.png'});
++ assert.deepEqual(errors,[]);
++ console.log('PASS actual HLTV jump cue and second bhop; paused rewind/seek, continuous slow playback, toggle, 2D/3D, mobile layout');
++} finally {await browser.close();}
 diff --git a/web/test-hltv-recoil-browser.mjs b/web/test-hltv-recoil-browser.mjs
 new file mode 100644
 index 0000000..047829a
@@ -37701,12 +37965,12 @@ index 0000000..123b3d9
 +}finally{await browser.close()}
 diff --git a/web/test-player-actions.mjs b/web/test-player-actions.mjs
 new file mode 100644
-index 0000000..75b7d1a
+index 0000000..38cf497
 --- /dev/null
 +++ b/web/test-player-actions.mjs
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,47 @@
 +import assert from "node:assert/strict";
-+import {playerActionState} from "./replay-player-actions.js";
++import {playerActionState,inferHltvJump} from "./replay-player-actions.js";
 +const meta={hltv:false,localSlot:1},frame={time:2,pov:{slot:1,usercmd:{buttons:(1<<0)|(1<<3)|(1<<10)|(1<<1)|(1<<2)}}},p={slot:1,pov:true};
 +const actual=playerActionState(meta,frame,p);
 +assert.equal(actual.source,"recorded");assert.deepEqual(actual.keys,{W:true,A:false,S:false,D:true,Space:true,Ctrl:true,M1:true,M2:false,E:false,R:false});
@@ -37718,6 +37982,40 @@ index 0000000..75b7d1a
 +assert.equal(playerActionState({hltv:true},{time:2},{slot:2,solid:0,velocity:[250,0,0],angles:[0,0,0],hull:1}).source,"unavailable");
 +assert.equal(playerActionState({hltv:true},{time:2},{slot:2}).source,"unavailable");
 +console.log("PASS exact recorded actions and labeled HLTV motion/pose only; no fragile input attribution or fabricated jump/attack");
++
++const trajectory=(velocities,{hull=0,dt=.1}={})=>{
++ let origin=[0,0,0];const sample=()=>({source:"storedEntityPose",identity:42,origin:[...origin],hull});
++ return [{time:0,sample:sample()},...velocities.map((v,i)=>{origin=origin.map((n,j)=>n+v[j]*dt);return {time:(i+1)*dt,sample:sample()};})];
++};
++const estimate=(rows,cutoff)=>inferHltvJump(rows,rows.at(-1).time,cutoff);
++const groundedJump=trajectory([[220,0,0],[220,0,200],[220,0,120],[220,0,40]]);
++const bounce=trajectory([[220,0,-180],[260,0,190],[250,0,115],[240,0,35]]);
++const climb=trajectory([[0,0,160],[0,0,170],[220,0,100],[220,0,20]]);
++assert.equal(estimate(groundedJump).kind,"upward");
++assert.equal(estimate(bounce).kind,"upward");
++assert.equal(estimate(climb).kind,"climbDeparture");
++assert.equal(estimate(trajectory([[100,0,0],[100,0,-80],[100,0,-160],[100,0,-240]])),null,"fall is not a jump");
++assert.equal(estimate(trajectory([[100,0,0],[100,0,180],[100,0,0]])),null,"one stair step is not a jump");
++assert.equal(estimate(trajectory([[0,0,160],[0,0,170],[15,0,100],[15,0,20]])),null,"climb and fall without lateral impulse");
++assert.equal(estimate(trajectory([[0,0,160],[0,0,170],[220,0,170],[220,0,170]])),null,"climb with lateral motion is not ballistic");
++assert.equal(estimate(trajectory([[0,0,0],[0,0,4500],[0,0,100]])),null,"teleport");
++for(const invalid of [{sample:null},{sample:{...groundedJump[1].sample,identity:43}},{sample:{...groundedJump[1].sample,hull:1}},{time:.31}]){
++ const rows=groundedJump.map(r=>structuredClone(r));Object.assign(rows[1],invalid);assert.equal(estimate(rows),null);
++}
++assert.equal(estimate(groundedJump,.3),null,"round reset cuts history");
++assert.equal(inferHltvJump(groundedJump,1),null,"stale time");
++const late=trajectory([[220,0,0],[220,0,200],[220,0,120],[220,0,40],[220,0,-40],[220,0,-120]]);
++assert.equal(estimate(late),null,"pulse expires while airborne");
++const cue=estimate(groundedJump),at=groundedJump.at(-1).time;
++const f={time:at,sampleTime:at,estimatedJump:{slot:2,sampleTime:at,estimate:cue}};
++const p2={slot:2,solid:3,velocity:[250,0,0],angles:[0,0,0],hull:0};
++assert.equal(playerActionState({hltv:true},f,p2).keys.Space,true);
++assert.equal(playerActionState({hltv:true},f,p2).jump,"upward");
++assert.equal(playerActionState({hltv:true},f,{...p2,slot:3}).keys.Space,undefined);
++assert.equal(playerActionState({hltv:true},{...f,sampleTime:at+.1},p2).keys.Space,undefined);
++assert.equal(playerActionState({hltv:true},f,{...p2,solid:0}).source,"unavailable");
++assert.equal(playerActionState(meta,{...frame,estimatedJump:{slot:1,sampleTime:2,estimate:cue}},p).source,"recorded");
++console.log("PASS conservative upward/bhop and climb-departure cues, with stale/gap/dead/teleport/pose/round guards and bounded pulse");
 diff --git a/web/test-player-trail-browser.mjs b/web/test-player-trail-browser.mjs
 new file mode 100644
 index 0000000..7304181
@@ -57256,10 +57554,11 @@ index 0000000..83f9481
 +}
 diff --git a/web/worker.js b/web/worker.js
 new file mode 100644
-index 0000000..de70400
+index 0000000..253b03e
 --- /dev/null
 +++ b/web/worker.js
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,252 @@
++import {inferHltvJump} from "./replay-player-actions.js";
 +import {readDemoFileMetadata} from "./replay-demo-metadata.js";
 +import {JumpWindowIndex,readMovementRange} from "./replay-jump-stats.js";
 +import {MovementTechniqueDetector,mergeTechniqueEvents,movementTechniqueReports,movementTechniqueMap} from "./replay-movement-techniques.js";
@@ -57332,6 +57631,13 @@ index 0000000..de70400
 +  history.lastFog=movementFog.at(history,slot,Number.isFinite(frame.roundResetTime)?frame.roundResetTime:-Infinity,
 +   t=>JSON.parse(decoder.movement_history(t,2000,slot)).rows);
 +  frame.movementHistory={slot,...history};
++ }
++ if(m.playerActionSlot>0&&typeof decoder.movement_history==="function"){
++  const slot=m.playerActionSlot,at=frame.sampleTime;
++  const rows=frame.movementHistory?.slot===slot?frame.movementHistory.rows:
++    JSON.parse(decoder.movement_history(at,900,slot)).rows;
++  const cutoff=Number.isFinite(frame.roundResetTime)?frame.roundResetTime:-Infinity;
++  frame.estimatedJump={slot,sampleTime:at,estimate:inferHltvJump(rows,at,cutoff)};
 + }
 + if(m.jumpSlot>0&&typeof decoder.movement_history==="function"){
 +  const resets=m.jumpResets||[],cutoff=Math.max(jumpStart??-Infinity,Number.isFinite(frame.roundResetTime)?frame.roundResetTime:-Infinity,resets.filter(t=>t<=frame.sampleTime).at(-1)??-Infinity);
