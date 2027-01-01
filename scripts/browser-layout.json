@@ -154,6 +154,7 @@
   "test-gaze-beams-browser.mjs": "tests/browser/test-gaze-beams-browser.mjs",
   "test-glow-occlusion.mjs": "tests/unit/test-glow-occlusion.mjs",
   "test-grenade-xray-browser.mjs": "tests/browser/test-grenade-xray-browser.mjs",
+  "test-half-life-smoke-browser.mjs": "tests/browser/test-half-life-smoke-browser.mjs",
   "test-hd-sound-browser.mjs": "tests/browser/test-hd-sound-browser.mjs",
   "test-hd-sound-pack.mjs": "tests/unit/test-hd-sound-pack.mjs",
   "test-hd-textures-browser.mjs": "tests/browser/test-hd-textures-browser.mjs",

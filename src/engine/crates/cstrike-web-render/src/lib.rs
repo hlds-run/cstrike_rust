@@ -68,6 +68,7 @@ fn brush_instances(entities: &[entities::Entity]) -> Vec<BrushInstance> {
                     .unwrap_or([255.; 3])
                     .map(|c| c.clamp(0., 255.) as u8),
                 wave: 0.,
+                frame: 0.,
                 elsewhere: false,
             })
         })
@@ -913,6 +914,7 @@ impl BrowserRenderer {
                         blend,
                         color,
                         wave: float("scale"),
+                        frame: float("frame"),
                         elsewhere: false,
                     };
                     if let Some(original) = self.scene.brushes.iter_mut().find(|b| b.model == n) {
@@ -1010,6 +1012,7 @@ impl BrowserRenderer {
                         view_model: false,
                         mirrored: false,
                         shell: None,
+                        tint: None,
                     });
                 }
             }
@@ -1204,6 +1207,7 @@ impl BrowserRenderer {
                         view_model: false,
                         mirrored: false,
                         shell: None,
+                        tint: None,
                     });
                 }
             }
@@ -1241,6 +1245,7 @@ impl BrowserRenderer {
                 view_model: false,
                 mirrored: false,
                 shell: None,
+                tint: None,
             });
         }
         self.camera_pose["knifeActors"]=serde_json::json!(knife_actors);
@@ -1436,6 +1441,7 @@ impl BrowserRenderer {
                         view_model: true,
                         mirrored: mirror,
                         shell: None,
+                        tint: None,
                     });
                 }
             }

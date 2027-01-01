@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 02e75d5..cb3dfa4 100644
+index a448e72..65ff28e 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -511,0 +512,10 @@ dependencies = [
@@ -13,7 +13,7 @@ index 02e75d5..cb3dfa4 100644
 + "wasm-bindgen",
 +]
 +
-@@ -815,0 +826,36 @@ dependencies = [
+@@ -842,0 +853,36 @@ dependencies = [
 +[[package]]
 +name = "cstrike-web"
 +version = "0.1.0"
@@ -50,13 +50,13 @@ index 02e75d5..cb3dfa4 100644
 + "wgpu",
 +]
 +
-@@ -1408,0 +1455 @@ dependencies = [
+@@ -1451,0 +1498 @@ dependencies = [
 + "gs-studio",
-@@ -1456,0 +1504 @@ dependencies = [
+@@ -1500,0 +1548 @@ dependencies = [
 + "web-time",
-@@ -4111,0 +4160 @@ dependencies = [
+@@ -4202,0 +4251 @@ dependencies = [
 + "wgpu-core-deps-wasm",
-@@ -4135,0 +4185,9 @@ dependencies = [
+@@ -4226,0 +4276,9 @@ dependencies = [
 +[[package]]
 +name = "wgpu-core-deps-wasm"
 +version = "30.0.2"
@@ -67,12 +67,12 @@ index 02e75d5..cb3dfa4 100644
 +]
 +
 diff --git a/crates/cs-client/src/events.rs b/crates/cs-client/src/events.rs
-index 33c79a4..0414a96 100644
+index 2649656..da89b66 100644
 --- a/crates/cs-client/src/events.rs
 +++ b/crates/cs-client/src/events.rs
 @@ -11,0 +12 @@ use gs_protocol::structs::EventArgs;
 +use crate::fire_choices::{Anim,Sound,fire_choices};
-@@ -980,13 +980,0 @@ fn gunshot_decal_trace(api: &mut dyn EventApi, tr: &PmTrace, decal: &str, tex: u
+@@ -1037,13 +1037,0 @@ fn gunshot_decal_trace(api: &mut dyn EventApi, tr: &PmTrace, decal: &str, tex: u
 -/// View animation choice of a fire event.
 -#[derive(Debug, Clone, Copy)]
 -enum Anim {
@@ -86,7 +86,7 @@ index 33c79a4..0414a96 100644
 -    M4a1,
 -}
 -
-@@ -995,42 +983 @@ impl Anim {
+@@ -1052,42 +1040 @@ impl Anim {
 -        let empty = args.bparam1() != 0;
 -        let mut rl = |lo: i32, hi: i32| api.efx().0.random_long(lo, hi);
 -        match self {
@@ -130,7 +130,7 @@ index 33c79a4..0414a96 100644
 -            }
 -        }
 +        self.sequence_with(args,shield,|lo,hi|api.efx().0.random_long(lo,hi))
-@@ -1039,12 +985,0 @@ impl Anim {
+@@ -1096,12 +1042,0 @@ impl Anim {
 -
 -/// Fire sound choice.
 -#[derive(Debug, Clone, Copy)]
@@ -143,7 +143,7 @@ index 33c79a4..0414a96 100644
 -    M4a1,
 -}
 -
-@@ -1052,24 +987,2 @@ impl Sound {
+@@ -1109,24 +1044,2 @@ impl Sound {
 -    fn choose(self, api: &mut dyn EventApi, args: &EventArgs) -> (String, f32, i32) {
 -        let fx = api.efx().0;
 -        match self {
@@ -170,140 +170,129 @@ index 33c79a4..0414a96 100644
 -        }
 +    fn choose(self, api: &mut dyn EventApi,args:&EventArgs)->(String,f32,i32){
 +        self.choose_with(args,|lo,hi|api.efx().0.random_long(lo,hi))
-@@ -1091,0 +1005 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1148,0 +1062 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 +    let (anim,sound)=fire_choices(name)?;
-@@ -1095,2 +1009,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1152,2 +1066,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(3, 2),
 -            Sound::Fixed("weapons/ak47-1.wav", 0.4),
 +            anim,
 +            sound,
-@@ -1100,2 +1014,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1157,2 +1071,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(3, 2),
 -            Sound::Fixed("weapons/aug-1.wav", 0.48),
 +            anim,
 +            sound,
-@@ -1105,2 +1019,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1162,2 +1076,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(1, 2),
 -            Sound::Fixed("weapons/awp1.wav", 0.28),
 +            anim,
 +            sound,
-@@ -1110,2 +1024,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1167,2 +1081,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::LastShot { last: 3, base: 1, spread: 1 },
 -            Sound::Fixed("weapons/deagle-1.wav", 0.6),
 +            anim,
 +            sound,
-@@ -1115,2 +1029,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1172,2 +1086,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(3, 2),
 -            Sound::Pick("weapons/famas-1.wav", "weapons/famas-2.wav", 0.48),
 +            anim,
 +            sound,
-@@ -1120,2 +1034,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1177,2 +1091,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::LastShot { last: 3, base: 1, spread: 1 },
 -            Sound::Fixed("weapons/fiveseven-1.wav", 0.8),
 +            anim,
 +            sound,
-@@ -1125,2 +1039,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1182,2 +1096,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(1, 1),
 -            Sound::Fixed("weapons/g3sg1-1.wav", 0.4),
 +            anim,
 +            sound,
-@@ -1130,2 +1044,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1187,2 +1101,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(3, 2),
 -            Sound::Pick("weapons/galil-1.wav", "weapons/galil-2.wav", 0.4),
 +            anim,
 +            sound,
-@@ -1135,2 +1049,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1192,2 +1106,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Glock18,
 -            Sound::Fixed("weapons/glock18-2.wav", 0.8),
 +            anim,
 +            sound,
-@@ -1140,2 +1054,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1197,2 +1111,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(1, 1),
 -            Sound::Fixed("weapons/m249-1.wav", 0.52),
 +            anim,
 +            sound,
-@@ -1150,2 +1064,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1207,2 +1121,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(1, 1),
 -            Sound::Fixed("weapons/m3-1.wav", 0.48),
 +            anim,
 +            sound,
-@@ -1155,2 +1069,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1212,2 +1126,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::M4a1,
 -            Sound::M4a1,
 +            anim,
 +            sound,
-@@ -1160,2 +1074,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1217,2 +1131,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(3, 2),
 -            Sound::Fixed("weapons/mac10-1.wav", 0.72),
 +            anim,
 +            sound,
-@@ -1165,2 +1079,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1222,2 +1136,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(3, 2),
 -            Sound::Fixed("weapons/mp5-1.wav", 0.64),
 +            anim,
 +            sound,
-@@ -1170,2 +1084,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1227,2 +1141,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::P228,
 -            Sound::Fixed("weapons/p228-1.wav", 0.8),
 +            anim,
 +            sound,
-@@ -1175,2 +1089,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1232,2 +1146,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(3, 2),
 -            Sound::Fixed("weapons/p90-1.wav", 0.64),
 +            anim,
 +            sound,
-@@ -1180,2 +1094,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1237,2 +1151,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(1, 1),
 -            Sound::Fixed("weapons/scout_fire-1.wav", 1.6),
 +            anim,
 +            sound,
-@@ -1185,2 +1099,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1242,2 +1156,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(1, 1),
 -            Sound::Fixed("weapons/sg550-1.wav", 0.4),
 +            anim,
 +            sound,
-@@ -1190,2 +1104,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1247,2 +1161,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(3, 2),
 -            Sound::Fixed("weapons/sg552-1.wav", 0.4),
 +            anim,
 +            sound,
-@@ -1195,2 +1109,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1252,2 +1166,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(3, 2),
 -            Sound::Fixed("weapons/tmp-1.wav", 1.6),
 +            anim,
 +            sound,
-@@ -1200,2 +1114,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1257,2 +1171,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(3, 2),
 -            Sound::Fixed("weapons/ump45-1.wav", 0.64),
 +            anim,
 +            sound,
-@@ -1205,2 +1119,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1262,2 +1176,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Usp,
 -            Sound::Usp,
 +            anim,
 +            sound,
-@@ -1220,2 +1134,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
+@@ -1277,2 +1191,2 @@ fn fire_spec(name: &str) -> Option<(Weapon, Anim, Sound)> {
 -            Anim::Random(1, 1),
 -            Sound::Fixed("weapons/xm1014-1.wav", 0.52),
 +            anim,
 +            sound,
 diff --git a/crates/cs-client/src/lib.rs b/crates/cs-client/src/lib.rs
-index d162e0e..7c5189b 100644
+index 9fc3cac..1d95369 100644
 --- a/crates/cs-client/src/lib.rs
 +++ b/crates/cs-client/src/lib.rs
 @@ -7,0 +8 @@ pub mod events;
 +mod fire_choices;
-diff --git a/crates/cstrike-game/src/game/scene.rs b/crates/cstrike-game/src/game/scene.rs
-index bc75c5b..35ee0c9 100644
---- a/crates/cstrike-game/src/game/scene.rs
-+++ b/crates/cstrike-game/src/game/scene.rs
-@@ -913,0 +914,3 @@ impl Running {
-+                    replay_xray: Vec::new(),
-+                    replay_outline_only: false,
-+                    replay_smoke:Vec::new(),
-@@ -977 +980 @@ impl Running {
--            scene: Scene { brushes, studios, sprites, shadows, transparent, particles, effects: effect_batches, normal, only_client_draw, dlights, overlay, layers: claims.layers, skip_world: claims.world, hdr: claims.hdr },
-+            scene: Scene { brushes, studios, replay_xray:Vec::new(), replay_outline_only:false, replay_smoke:Vec::new(), sprites, shadows, transparent, particles, effects: effect_batches, normal, only_client_draw, dlights, overlay, layers: claims.layers, skip_world: claims.world, hdr: claims.hdr },
 diff --git a/crates/gs-client/src/custom.rs b/crates/gs-client/src/custom.rs
 index 63911d4..6b40d25 100644
 --- a/crates/gs-client/src/custom.rs
@@ -1923,10 +1912,10 @@ index 22d858d..0b4f3fc 100644
 -fn parse_static_sound(r: &mut MsgReader) -> StaticSound {
 +pub fn parse_static_sound(r: &mut MsgReader) -> StaticSound {
 diff --git a/crates/gs-render/Cargo.toml b/crates/gs-render/Cargo.toml
-index 47806a9..1b6805d 100644
+index 4d34fbd..16ff420 100644
 --- a/crates/gs-render/Cargo.toml
 +++ b/crates/gs-render/Cargo.toml
-@@ -19,0 +20 @@ wgpu.workspace = true
+@@ -20,0 +21 @@ wgpu.workspace = true
 +web-time = "1.1"
 diff --git a/crates/gs-render/src/camera.rs b/crates/gs-render/src/camera.rs
 index 4f38bcf..606437e 100644
@@ -2139,17 +2128,40 @@ index 4f38bcf..606437e 100644
 +        assert_eq!(replay_bob_gun_angle_offset(2.),Vec3::new(0.6,-1.,-2.));
 +    }
 +}
+diff --git a/crates/gs-render/src/encode.rs b/crates/gs-render/src/encode.rs
+index 36f48b4..7153d9e 100644
+--- a/crates/gs-render/src/encode.rs
++++ b/crates/gs-render/src/encode.rs
+@@ -8,0 +9 @@ use std::sync::mpsc::{Receiver, SendError, Sender, channel};
++#[cfg(not(target_arch = "wasm32"))]
+@@ -11,0 +13 @@ use std::sync::{Arc, Mutex, PoisonError};
++#[cfg(not(target_arch = "wasm32"))]
+@@ -19 +21 @@ enum Job {
+-    Tidy(wgpu::Device),
++    Tidy(#[cfg_attr(target_arch = "wasm32", allow(dead_code))] wgpu::Device),
+@@ -32,0 +35,2 @@ impl Finishers {
++        #[cfg(not(target_arch = "wasm32"))]
++        let threads = {
+@@ -53 +57,7 @@ impl Finishers {
+-        Finishers { threads: (0..THREADS).filter(start).count(), jobs, finished }
++        (0..THREADS).filter(start).count()
++        };
++        // WebGPU handles are local to the browser worker; native encoder
++        // finishers must not be spawned or require Send on wasm32.
++        #[cfg(target_arch = "wasm32")]
++        let threads = { drop((take, done)); 0 };
++        Finishers { threads, jobs, finished }
 diff --git a/crates/gs-render/src/lib.rs b/crates/gs-render/src/lib.rs
-index 882d68a..78862ca 100644
+index 421ffd1..2aadf96 100644
 --- a/crates/gs-render/src/lib.rs
 +++ b/crates/gs-render/src/lib.rs
-@@ -16,0 +17 @@ mod renderer;
+@@ -19,0 +20 @@ mod renderer;
 +mod replay_outline;
 diff --git a/crates/gs-render/src/renderer.rs b/crates/gs-render/src/renderer.rs
-index de4c4b4..b15e9cb 100644
+index 64d5817..36d1c7c 100644
 --- a/crates/gs-render/src/renderer.rs
 +++ b/crates/gs-render/src/renderer.rs
-@@ -32,0 +33,7 @@ pub struct Scene {
+@@ -34,0 +35,7 @@ pub struct Scene {
 +    /// Offline replay: mesh index, team/focus, recorded lost-HP fraction, and
 +    /// the player's body mesh index (shared height bounds for held weapon).
 +    pub replay_xray: Vec<(usize,[f32;4],f32,usize)>,
@@ -2157,41 +2169,44 @@ index de4c4b4..b15e9cb 100644
 +    pub replay_outline_only: bool,
 +    /// Offline replay only: reconstructed smoke puff center and effective radius.
 +    pub replay_smoke: Vec<[f32;4]>,
-@@ -404 +411 @@ fn world_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader:
+@@ -411 +418 @@ fn world_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader:
 -        sky: pipeline("sky", "vs_main", "fs_sky", None, true, flat),
 +        sky: pipeline("sky", "vs_sky", "fs_sky", None, true, flat),
-@@ -475,0 +483,3 @@ struct WorldGpu {
+@@ -482,0 +490,3 @@ struct WorldGpu {
 +    original_materials: HashMap<usize, Material>,
 +    original_sky: Option<wgpu::Texture>,
 +    upload_gamma: GammaTables,
-@@ -476,0 +487,5 @@ struct WorldGpu {
+@@ -487 +497,7 @@ struct WorldGpu {
+-    /// [`WorldMesh::water_fog`].
 +    world_faces: Vec<(usize, Batch)>,
 +    world_indices: Vec<u32>,
 +    visible_indices: wgpu::Buffer,
 +    visible_batches: Option<Vec<Batch>>,
 +    visible_leaf: Option<usize>,
-@@ -682,0 +698 @@ pub struct Renderer {
++    /// `waterFogColor` (`pal[3]`) and `waterFogDensity` (`pal[4].r`) of the world's last water
++    /// texture: the engine takes them from the last `EmitWaterPolys`.
+@@ -699,0 +716 @@ pub struct Renderer {
 +    replay_outline: Option<crate::replay_outline::ReplayOutline>,
-@@ -862,0 +879 @@ impl Renderer {
+@@ -886,0 +904 @@ impl Renderer {
 +            replay_outline:None,
-@@ -1131 +1148 @@ impl Renderer {
+@@ -1190 +1208 @@ impl Renderer {
 -        let start = std::time::Instant::now();
 +        let start = web_time::Instant::now();
-@@ -1154 +1171 @@ impl Renderer {
+@@ -1213 +1231 @@ impl Renderer {
 -        let start = std::time::Instant::now();
 +        let start = web_time::Instant::now();
-@@ -1219,0 +1237,4 @@ impl Renderer {
+@@ -1275,0 +1294,4 @@ impl Renderer {
 +        let visible_indices = device.create_buffer(&wgpu::BufferDescriptor {
 +            label: Some("PVS world indices"), size: (mesh.indices.len() as u64 * 4).max(4),
 +            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
 +        });
-@@ -1229,0 +1251 @@ impl Renderer {
+@@ -1285,0 +1308 @@ impl Renderer {
 +            original_materials: HashMap::new(), original_sky: None, upload_gamma:self.gamma.clone(),
-@@ -1230,0 +1253,3 @@ impl Renderer {
+@@ -1288,0 +1312,3 @@ impl Renderer {
 +            world_faces: mesh.world_faces,
 +            world_indices: mesh.indices,
 +            visible_indices, visible_batches: None, visible_leaf: None,
-@@ -1241,0 +1267,10 @@ impl Renderer {
+@@ -1299,0 +1326,10 @@ impl Renderer {
 +        self.replace_world_texture_inner(index, image, false);
 +    }
 +
@@ -2202,18 +2217,18 @@ index de4c4b4..b15e9cb 100644
 +    }
 +
 +    fn replace_world_texture_inner(&mut self,index:usize,image:&RgbaImage,reversible:bool)->bool {
-@@ -1243 +1278 @@ impl Renderer {
+@@ -1301 +1337 @@ impl Renderer {
 -        if w == 0 || h == 0 || image.pixels.len() != w * h * 4 {
 +        if w == 0 || h == 0 || image.width>self.device.limits().max_texture_dimension_2d || image.height>self.device.limits().max_texture_dimension_2d || w.checked_mul(h).and_then(|n|n.checked_mul(4))!=Some(image.pixels.len()) || self.world.as_ref().is_none_or(|world|index>=world.materials.len()) {
-@@ -1245 +1280 @@ impl Renderer {
+@@ -1303 +1339 @@ impl Renderer {
 -            return;
 +            return false;
-@@ -1246,0 +1282 @@ impl Renderer {
+@@ -1304,0 +1341 @@ impl Renderer {
 +        let gamma=if reversible {self.world.as_ref().map_or(&self.gamma,|w|&w.upload_gamma)}else{&self.gamma};
-@@ -1253 +1289 @@ impl Renderer {
+@@ -1311 +1348 @@ impl Renderer {
 -                let [r, g, b] = self.gamma.palette_color([p[0], p[1], p[2]], !masked);
 +                let [r, g, b] = gamma.palette_color([p[0], p[1], p[2]], !masked);
-@@ -1261,2 +1297,21 @@ impl Renderer {
+@@ -1319,2 +1356,21 @@ impl Renderer {
 -        if let Some(slot) = self.world.as_mut().and_then(|world| world.materials.get_mut(index)) {
 -            *slot = material;
 +        if let Some(world) = self.world.as_mut() {
@@ -2237,7 +2252,7 @@ index de4c4b4..b15e9cb 100644
 +                let frame_group=self.world_frame_group(&world.lightmap_texture,&sky);
 +                if let Some(world)=self.world.as_mut(){world.sky=sky;world.frame_group=frame_group;}
 +            }
-@@ -1265,0 +1321,16 @@ impl Renderer {
+@@ -1323,0 +1380,16 @@ impl Renderer {
 +    pub fn replace_sky_reversible(&mut self,faces:&[RgbaImage;6])->bool {
 +        let Some(world)=self.world.as_ref() else{return false;};
 +        let old_gamma=std::mem::replace(&mut self.gamma,world.upload_gamma.clone());
@@ -2254,13 +2269,13 @@ index de4c4b4..b15e9cb 100644
 +        }else{false}
 +    }
 +
-@@ -1326,0 +1398,5 @@ impl Renderer {
+@@ -1384,0 +1457,5 @@ impl Renderer {
 +    /// Rebuild the recorded decal state after a replay seek; unlike the client
 +    /// round reset, this clears permanent geometry too before restoring it.
 +    pub fn clear_replay_decals(&mut self) {self.decals.clear();}
 +    pub fn decal_polygon_count(&self)->usize {self.decals.polygons().count()}
 +
-@@ -1602,0 +1679,12 @@ impl Renderer {
+@@ -1671,0 +1749,12 @@ impl Renderer {
 +        if let Some(world) = self.world.as_mut() {
 +            let leaf = world.spatial.point_leaf(view.origin.to_array());
 +            if world.visible_leaf != Some(leaf) {
@@ -2273,23 +2288,23 @@ index de4c4b4..b15e9cb 100644
 +                });
 +            }
 +        }
-@@ -1635 +1723 @@ impl Renderer {
+@@ -1704 +1793 @@ impl Renderer {
 -                params: [view.time as f32, 0.0, view.zfar, 0.0],
 +                params: [view.time as f32, view.shadow_lift.clamp(0.0, 1.0), view.zfar, 0.0],
-@@ -1642 +1730 @@ impl Renderer {
+@@ -1711 +1800 @@ impl Renderer {
 -        let mut upload = Upload { belt: &mut self.belt, encoder: &mut encoder };
 +        let mut upload = Upload { queue: &self.queue, belt: &mut self.belt, encoder: &mut encoder };
-@@ -1668,0 +1757,4 @@ impl Renderer {
+@@ -1737,0 +1827,4 @@ impl Renderer {
 +        // Only calculate smooth normal lighting for models large enough in
 +        // the viewport to benefit. Leave distant players as the old glow.
 +        let vp=camera::view_projection(view,proj.0,proj.1);
 +        let xray_detail_depth=36.*Vec3::new(vp.x_axis.y,vp.y_axis.y,vp.z_axis.y).length()/0.035;
-@@ -1677 +1769,3 @@ impl Renderer {
+@@ -1746 +1839,3 @@ impl Renderer {
 -                crate::studio::build_draw(&m.source, d, &self.gamma, &chrome, &mut geo, &mut meshes, &mut self.draw_scratch);
 +                let detail=!scene.replay_outline_only&&scene.replay_xray.iter().any(|(slot,_,_,_)|*slot==i)
 +                    && forward.dot(Vec3::from(d.origin)-view.origin)<xray_detail_depth;
 +                crate::studio::build_draw(&m.source, d, &self.gamma, &chrome, &mut geo, &mut meshes, &mut self.draw_scratch,detail);
-@@ -1703,0 +1798,37 @@ impl Renderer {
+@@ -1772,0 +1868,37 @@ impl Renderer {
 +        // Reuse the already skinned triangles with smooth posed normal lighting.
 +        // Alpha carries the optional aim focus. Far-to-near keeps overlapping silhouettes stable.
 +        let mut xray=scene.replay_xray.clone();
@@ -2327,13 +2342,13 @@ index de4c4b4..b15e9cb 100644
 +        }
 +        let xray_range=append_range(&mut geo.vertices,&xray_vertices);
 +        let draw_outline=rect.is_none()&&!xray_range.is_empty();
-@@ -1728 +1859 @@ impl Renderer {
+@@ -1800 +1932 @@ impl Renderer {
 -        let mut upload = Upload { belt: &mut self.belt, encoder: &mut encoder };
 +        let mut upload = Upload { queue: &self.queue, belt: &mut self.belt, encoder: &mut encoder };
-@@ -1762 +1893 @@ impl Renderer {
+@@ -1834 +1966 @@ impl Renderer {
 -            let mut upload = Upload { belt: &mut self.belt, encoder: &mut encoder };
 +            let mut upload = Upload { queue: &self.queue, belt: &mut self.belt, encoder: &mut encoder };
-@@ -1764,0 +1896,7 @@ impl Renderer {
+@@ -1836,0 +1969,7 @@ impl Renderer {
 +        let replay_mask_active=draw_outline&&!backdrop&&!layered;
 +        if replay_mask_active&&self.replay_outline.as_ref().is_none_or(|o|!o.matches(size,self.samples)) {
 +            self.replay_outline=Some(crate::replay_outline::ReplayOutline::new(&self.device,size,self.samples,self.color_format,&self.frame_buffer));
@@ -2341,13 +2356,13 @@ index de4c4b4..b15e9cb 100644
 +        if replay_mask_active {
 +            if let Some(outline)=&self.replay_outline { outline.set_smoke(&self.queue,view.origin.to_array(),&scene.replay_smoke); }
 +        }
-@@ -1790 +1928 @@ impl Renderer {
+@@ -1863 +2002 @@ impl Renderer {
 -            self.draw_view(&mut encoder, &mut pass, &cx, Pipes { world: &light.world, studio: &light.studio }, Some(&into));
 +            self.draw_view(&mut encoder, &mut pass, &cx, Pipes { world: &light.world, studio: &light.studio }, Some(&into), None);
-@@ -1810 +1948 @@ impl Renderer {
+@@ -1885 +2024 @@ impl Renderer {
 -                            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
 +                            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: if draw_outline{wgpu::StoreOp::Store}else{wgpu::StoreOp::Discard} }),
-@@ -1820 +1958,7 @@ impl Renderer {
+@@ -1895 +2034,7 @@ impl Renderer {
 -                self.draw_view(&mut encoder, &mut pass, &cx, Pipes { world: &self.pipelines, studio: &self.studio.pipelines }, None);
 +                let replay_mask=if replay_mask_active {
 +                    self.replay_outline.as_ref().zip(self.studio.vertices.as_ref()).map(|(outline,vertices)| ReplayMaskPass {
@@ -2356,26 +2371,28 @@ index de4c4b4..b15e9cb 100644
 +                    })
 +                }else{None};
 +                self.draw_view(&mut encoder, &mut pass, &cx, Pipes { world: &self.pipelines, studio: &self.studio.pipelines }, None, replay_mask.as_ref());
-@@ -1882,0 +2027,6 @@ impl Renderer {
+@@ -1957,0 +2103,6 @@ impl Renderer {
 +        if replay_mask_active {
 +            if let (Some(outline),Some(vertices))=(&self.replay_outline,&self.studio.vertices){
 +                outline.draw_visible(&mut encoder,&depth,vertices,xray_range);
 +                outline.composite(&mut encoder,target,scene.replay_outline_only);
 +            }
 +        }
-@@ -1897 +2047 @@ impl Renderer {
+@@ -1971,2 +2122,2 @@ impl Renderer {
+-    fn upload_geometry(&mut self, encoder: &mut wgpu::CommandEncoder, geo: &crate::studio::Geometry) {
 -        let mut upload = Upload { belt: &mut self.belt, encoder };
++    fn upload_geometry(&mut self, encoder: &mut FrameEncoder, geo: &crate::studio::Geometry) {
 +        let mut upload = Upload { queue: &self.queue, belt: &mut self.belt, encoder };
-@@ -1924 +2074 @@ impl Renderer {
--    fn draw_view(&self, encoder: &mut wgpu::CommandEncoder, pass: &mut Option<wgpu::RenderPass<'static>>, cx: &ViewDraw, pipes: Pipes, light: Option<&LightPass>) {
-+    fn draw_view(&self, encoder: &mut wgpu::CommandEncoder, pass: &mut Option<wgpu::RenderPass<'static>>, cx: &ViewDraw, pipes: Pipes, light: Option<&LightPass>, replay_mask: Option<&ReplayMaskPass>) {
-@@ -1969,2 +2119,3 @@ impl Renderer {
+@@ -1999 +2150 @@ impl Renderer {
+-    fn draw_view(&self, encoder: &mut FrameEncoder, pass: &mut Option<wgpu::RenderPass<'static>>, cx: &ViewDraw, pipes: Pipes, light: Option<&LightPass>) {
++    fn draw_view(&self, encoder: &mut FrameEncoder, pass: &mut Option<wgpu::RenderPass<'static>>, cx: &ViewDraw, pipes: Pipes, light: Option<&LightPass>, replay_mask: Option<&ReplayMaskPass>) {
+@@ -2044,2 +2195,3 @@ impl Renderer {
 -            pass.set_index_buffer(world.indices.slice(..), wgpu::IndexFormat::Uint32);
 -            for batch in &world.models[0] {
 +            let (indices,batches) = world.visible_batches.as_ref().map_or((&world.indices,&world.models[0]), |b| (&world.visible_indices,b));
 +            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
 +            for batch in batches {
-@@ -1987,0 +2139,22 @@ impl Renderer {
+@@ -2062,0 +2215,22 @@ impl Renderer {
 +        }
 +        // Capture the occluded mesh only against map geometry. If we wait
 +        // until after the studio passes, back-facing/overlapping parts of a
@@ -2398,7 +2415,7 @@ index de4c4b4..b15e9cb 100644
 +        }
 +        {
 +            let pass=pass!();
-@@ -2188,0 +2362,9 @@ struct LightPass<'a> {
+@@ -2267,0 +2442,9 @@ struct LightPass<'a> {
 +struct ReplayMaskPass<'a> {
 +    outline: &'a crate::replay_outline::ReplayOutline,
 +    vertices: &'a wgpu::Buffer,
@@ -2408,13 +2425,15 @@ index de4c4b4..b15e9cb 100644
 +    resolve: Option<&'a wgpu::TextureView>,
 +}
 +
-@@ -2260,0 +2443,3 @@ pub(crate) struct Upload<'a> {
+@@ -2342,0 +2526,3 @@ pub(crate) struct Upload<'a> {
 +    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 +    pub(crate) queue: &'a wgpu::Queue,
 +    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-@@ -2261,0 +2447 @@ pub(crate) struct Upload<'a> {
+@@ -2344 +2530,2 @@ pub(crate) struct Upload<'a> {
+-    pub(crate) encoder: &'a mut wgpu::CommandEncoder,
 +    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-@@ -2267,0 +2454,8 @@ impl Upload<'_> {
++    pub(crate) encoder: &'a mut FrameEncoder,
+@@ -2349,0 +2537,8 @@ impl Upload<'_> {
 +        // Browser WebGPU can reject overlapping mapped staging-belt ranges on reuse.
 +        // Queue writes are issued before the frame submit, so the single-view replay
 +        // keeps the same ordered updates without a mapped staging buffer.
@@ -2424,13 +2443,13 @@ index de4c4b4..b15e9cb 100644
 +        }
 +        #[cfg(not(target_arch = "wasm32"))]
 diff --git a/crates/gs-render/src/shaders/world.wgsl b/crates/gs-render/src/shaders/world.wgsl
-index 82d900f..d16ade2 100644
+index 69c43c7..3c23485 100644
 --- a/crates/gs-render/src/shaders/world.wgsl
 +++ b/crates/gs-render/src/shaders/world.wgsl
 @@ -7 +7 @@ struct Frame {
 -    // x: time (s), z: zmax
 +    // x: time (s), y: optional replay shadow lift, z: zmax
-@@ -60,0 +61,15 @@ fn vs_main(in: VertexIn) -> VertexOut {
+@@ -64,0 +65,15 @@ fn vs_main(in: VertexIn) -> VertexOut {
 +// A compiled sky face identifies a skybox opening, not a physical wall
 +// at that face's distance. Match the distant cubemap depth while retaining
 +// the exact angular coverage and perspective-correct direction of the BSP.
@@ -2446,7 +2465,7 @@ index 82d900f..d16ade2 100644
 +    return out;
 +}
 +
-@@ -132,0 +148,7 @@ fn fog(c: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+@@ -136,0 +152,7 @@ fn fog(c: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
 +// A replay-only shadow curve that preserves zero, full light and chromatic
 +// detail. Native views keep strength zero. Apply to lightmaps (including
 +// decals), not the HUD, sky, or emissive/fullbright surfaces.
@@ -2454,31 +2473,31 @@ index 82d900f..d16ade2 100644
 +    return mix(c, sqrt(max(c, vec3<f32>(0.0))), frame.params.y);
 +}
 +
-@@ -138 +160 @@ fn fs_lit(in: VertexOut) -> @location(0) vec4<f32> {
+@@ -142 +164 @@ fn fs_lit(in: VertexOut) -> @location(0) vec4<f32> {
 -    return vec4<f32>(fog(tex.rgb * lm.rgb, in.world), tex.a);
 +    return vec4<f32>(fog(tex.rgb * replay_lightmap(lm.rgb), in.world), tex.a);
-@@ -149 +171 @@ fn fs_lit_alpha_test(in: VertexOut) -> @location(0) vec4<f32> {
+@@ -153 +175 @@ fn fs_lit_alpha_test(in: VertexOut) -> @location(0) vec4<f32> {
 -    return vec4<f32>(fog(tex.rgb * lm.rgb, in.world), tex.a);
 +    return vec4<f32>(fog(tex.rgb * replay_lightmap(lm.rgb), in.world), tex.a);
-@@ -180 +202 @@ fn fs_decal(in: VertexOut) -> @location(0) vec4<f32> {
+@@ -184 +206 @@ fn fs_decal(in: VertexOut) -> @location(0) vec4<f32> {
 -    return vec4<f32>(fog(tex.rgb * lm.rgb, in.world), tex.a);
 +    return vec4<f32>(fog(tex.rgb * replay_lightmap(lm.rgb), in.world), tex.a);
 diff --git a/crates/gs-render/src/studio.rs b/crates/gs-render/src/studio.rs
-index a77d029..6e0ea46 100644
+index 3c743ba..3550756 100644
 --- a/crates/gs-render/src/studio.rs
 +++ b/crates/gs-render/src/studio.rs
-@@ -342,0 +343,2 @@ pub(crate) struct Geometry {
+@@ -370,0 +371,2 @@ pub(crate) struct Geometry {
 +    // Sparse by vertex index; only nearby replay models request normal lighting.
 +    pub(crate) replay_light: Vec<f32>,
-@@ -348,0 +351 @@ impl Geometry {
+@@ -376,0 +379 @@ impl Geometry {
 +        self.replay_light.clear();
-@@ -474,0 +478,3 @@ pub(crate) struct DrawScratch {
+@@ -502,0 +506,3 @@ pub(crate) struct DrawScratch {
 +    replay_eye: Vec<[f32;3]>,
 +    replay_top: Vec<[f32;3]>,
 +    replay_values: Vec<f32>,
-@@ -485,0 +492 @@ pub(crate) fn build_draw(
+@@ -513,0 +520 @@ pub(crate) fn build_draw(
 +    replay_light: bool,
-@@ -496 +503,7 @@ pub(crate) fn build_draw(
+@@ -524 +531,7 @@ pub(crate) fn build_draw(
 -    let DrawScratch { blightvec, chrome_up, chrome_right, light_bone_pos, xform, light_values, chrome, strip, .. } = scratch;
 +    let DrawScratch { blightvec, chrome_up, chrome_right, light_bone_pos, xform, light_values, chrome, strip, replay_eye, replay_top, replay_values, .. } = scratch;
 +    if replay_light {
@@ -2487,25 +2506,25 @@ index a77d029..6e0ea46 100644
 +        replay_eye.clear();replay_eye.extend(bones.iter().map(|m|irotate(m,eye)));
 +        replay_top.clear();replay_top.extend(bones.iter().map(|m|irotate(m,top)));
 +    }
-@@ -515,0 +529 @@ pub(crate) fn build_draw(
+@@ -543,0 +557 @@ pub(crate) fn build_draw(
 +        if replay_light {replay_values.clear();replay_values.resize(count,0.);}
-@@ -529,0 +544,6 @@ pub(crate) fn build_draw(
+@@ -557,0 +572,6 @@ pub(crate) fn build_draw(
 +                if replay_light {
 +                    let facing=dot(normal,replay_eye[bone]).abs().clamp(0.,1.);
 +                    let top=dot(normal,replay_top[bone]).abs().clamp(0.,1.);
 +                    let rim=(1.-facing)*(1.-facing);
 +                    replay_values[n]=(0.25+0.50*top+0.25*rim).clamp(0.,1.);
 +                }
-@@ -592,0 +613,4 @@ pub(crate) fn build_draw(
+@@ -629,0 +650,4 @@ pub(crate) fn build_draw(
 +                if replay_light {
 +                    geo.replay_light.resize(base as usize,0.);
 +                    geo.replay_light.extend(mesh_topo.corners.iter().map(|c|replay_values.get(c.norm as usize).copied().unwrap_or(0.)));
 +                }
 diff --git a/crates/gs-render/src/world.rs b/crates/gs-render/src/world.rs
-index cc2f8e0..71febac 100644
+index 765a03f..9e39701 100644
 --- a/crates/gs-render/src/world.rs
 +++ b/crates/gs-render/src/world.rs
-@@ -87,0 +88,56 @@ pub struct WorldMesh {
+@@ -98,0 +99,56 @@ pub struct WorldMesh {
 +    /// Original world-face index ranges, retained for recorded BSP visibility.
 +    pub world_faces: Vec<(usize, Batch)>,
 +}
@@ -2557,20 +2576,20 @@ index cc2f8e0..71febac 100644
 +        compact.extend_from_slice(&indices[face.indices.start as usize..face.indices.end as usize]);
 +        let end = compact.len() as u32;
 +        match batches.last_mut() {
-+            Some(b) if b.kind == face.kind && b.texture == face.texture && b.level == face.level => b.indices.end = end,
++            Some(b) if b.kind == face.kind && b.shown == face.shown && b.level == face.level => b.indices.end = end,
 +            _ => batches.push(Batch { indices: start..end, ..face.clone() }),
 +        }
 +    }
 +    (compact, batches)
-@@ -96 +152 @@ impl WorldMesh {
--        let mut mesh = Self { vertices: Vec::new(), indices: Vec::new(), models: Vec::with_capacity(bsp.models.len()) };
-+        let mut mesh = Self { vertices: Vec::new(), indices: Vec::new(), models: Vec::with_capacity(bsp.models.len()), world_faces: Vec::new() };
-@@ -119,0 +176 @@ impl WorldMesh {
-+                if index == 0 { mesh.world_faces.push((fi, Batch { kind, texture, indices: start..end, level })); }
-@@ -223,0 +281,29 @@ mod tests {
+@@ -108 +164 @@ impl WorldMesh {
+-        let mut mesh = Self { vertices: Vec::new(), indices: Vec::new(), models: Vec::with_capacity(bsp.models.len()), animation: Animation::new(&names), lifts: crate::flush::lifts(bsp) };
++        let mut mesh = Self { vertices: Vec::new(), indices: Vec::new(), models: Vec::with_capacity(bsp.models.len()), animation: Animation::new(&names), lifts: crate::flush::lifts(bsp), world_faces: Vec::new() };
+@@ -139,0 +196 @@ impl WorldMesh {
++                if index == 0 { mesh.world_faces.push((fi, Batch { kind, shown, indices: start..end, level })); }
+@@ -258,0 +316,29 @@ mod tests {
 +    #[test]
 +    fn pvs_compaction_preserves_material_batches_and_face_indices() {
-+        let face = |texture, indices| Batch { kind: SurfaceKind::Lit, texture, indices, level: None };
++        let face = |texture, indices| Batch { kind: SurfaceKind::Lit, shown: [Shown::Texture(texture); 2], indices, level: None };
 +        let faces = vec![(3, face(0, 0..3)), (0, face(0, 3..6)), (1, face(0, 6..9)), (2, face(1, 9..12))];
 +        let (indices, batches) = compact_world_faces(&faces, &(0..12).collect::<Vec<_>>(), &[true, true, true, false]);
 +        assert_eq!(indices, (3..12).collect::<Vec<_>>());

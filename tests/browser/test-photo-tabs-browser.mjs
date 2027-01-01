@@ -35,6 +35,12 @@ try{
    assert.equal(await p.locator('#photoTabs [aria-selected="true"]').getAttribute("data-photo-tab"),ids[index]);
   }
   await selected(0);
+  async function checkWorkflow(){
+   const stages=await tabs.evaluateAll(nodes=>nodes.map(n=>({connector:getComputedStyle(n,"::before").content,shape:getComputedStyle(n,"::before").clipPath,final:n.classList.contains("photo-tab-destination"),color:getComputedStyle(n).color})));
+   assert(stages.slice(0,4).every(s=>s.connector==='""'&&s.shape.startsWith("polygon(")&&!s.final));
+   assert(stages[4].final&&stages[4].connector==="none");assert.notEqual(stages[4].color,stages[1].color);
+  }
+  await checkWorkflow();
   const time=await p.locator("#seek").inputValue(),playing=await p.locator("#play").getAttribute("aria-label");
   if(!mobile){
    await tabs.nth(0).focus();await p.keyboard.press("ArrowRight");await selected(1);assert.equal(await p.evaluate(()=>document.activeElement.id),"photoTab-path");
@@ -53,9 +59,9 @@ try{
   if(mobile){
    for(const [w,h] of [[320,568],[568,320],[390,844]]){
     await p.setViewportSize({width:w,height:h});await p.waitForTimeout(100);
-    await tabs.nth(2).click();await selected(2);
-    const rail=await p.locator("#photoTabs").boundingBox(),boxes=await tabs.evaluateAll(nodes=>nodes.map(n=>[n.clientWidth,n.scrollWidth,n.clientHeight]));
-    assert(rail.width>0);assert(boxes.every(([w,scroll,h])=>w>=42&&scroll<=w+1&&h>=43),JSON.stringify(boxes));
+    await tabs.nth(2).click();await selected(2);await checkWorkflow();
+    const rail=await p.locator("#photoTabs").boundingBox(),boxes=await tabs.evaluateAll(nodes=>nodes.map(n=>[n.clientWidth,n.scrollWidth,n.clientHeight,n.querySelector(".photo-tab-label").getBoundingClientRect().width]));
+    assert(rail.width>0);assert(boxes.every(([w,scroll,h,label],i)=>w>=42&&scroll<=w+(i<4?6:1)&&label<=w&&h>=43),JSON.stringify(boxes));
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await p.screenshot({path:path.join(output,`tabs-mobile-${w}x${h}.png`)});
    }

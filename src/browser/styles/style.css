@@ -3322,14 +3322,18 @@ body.replay-immersive{overflow:hidden;overscroll-behavior:none;}
 #viewer .photo-head button{font-size:11px;min-height:31px;padding:4px 8px}
 #viewer .photo-head #photoExport{color:#b3f2d5;border-color:#42765f;background:#234637}
 #viewer .photo-settings{display:grid;gap:7px;padding:8px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-/* Five real workspace tabs share one rail; the selected tab gets the
-   accent underline rather than the generic action-button treatment. */
-#viewer .photo-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;position:sticky;top:0;z-index:3;border-bottom:1px solid #3b5064;background:#141d29}
-#viewer .photo-tabs .photo-tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;white-space:nowrap;min-width:0;min-height:41px;padding:4px 2px 6px;border:0;border-radius:4px 4px 0 0;background:transparent;color:#a6b8ca;font-size:10px;font-weight:600;line-height:1.1;box-shadow:none}
+/* A non-blocking photo workflow. Chevrons suggest the creative sequence,
+   but any stage remains available; Clip is the final export destination. */
+#viewer .photo-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;position:sticky;top:0;z-index:3;padding:0 0 2px;border-bottom:1px solid #3b5064;background:#141d29}
+#viewer .photo-tabs .photo-tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;white-space:nowrap;min-width:0;min-height:41px;padding:4px 1px 6px;border:0;border-radius:4px;background:transparent;color:#a6b8ca;font-size:10px;font-weight:600;line-height:1.1;box-shadow:none}
+#viewer .photo-tabs .photo-tab:not(:last-child)::before{content:"";position:absolute;top:5px;bottom:5px;right:-6px;width:6px;pointer-events:none;background:#587087;clip-path:polygon(0 0,1.3px 0,100% 50%,1.3px 100%,0 100%,calc(100% - 1.3px) 50%)}
 #viewer .photo-tabs .photo-tab-icon{width:17px;height:17px;flex:none;display:block}
 #viewer .photo-tabs .photo-tab:hover:not([aria-selected="true"]){background:#1d2b3a;color:#ecf4fc}
 #viewer .photo-tabs .photo-tab[aria-selected="true"]{background:#243a45;color:#c0f6dc}
-#viewer .photo-tabs .photo-tab[aria-selected="true"]::after{content:"";position:absolute;left:3px;right:3px;bottom:-1px;height:2px;background:#74c9a6;border-radius:2px 2px 0 0}
+#viewer .photo-tabs .photo-tab[aria-selected="true"]::before{background:#74c9a6}
+#viewer .photo-tabs .photo-tab[aria-selected="true"]::after{content:"";position:absolute;left:3px;right:3px;bottom:0;height:2px;background:#74c9a6;border-radius:2px 2px 0 0}
+#viewer .photo-tabs .photo-tab-destination:not([aria-selected="true"]){color:#9edcbf;background:#1a2e2e}
+#viewer .photo-tabs .photo-tab-destination:hover:not([aria-selected="true"]){color:#c0f6dc;background:#213b39}
 #viewer .photo-tabs .photo-tab:focus-visible,#viewer .photo-settings-page:focus-visible{outline:2px solid #9edcbf;outline-offset:-2px}
 @media(pointer:coarse){#viewer .photo-tabs .photo-tab{min-height:44px}}
 #viewer .photo-inline button[aria-pressed="true"]{background:#28435b;border-color:#557994;color:#eef8ff}
