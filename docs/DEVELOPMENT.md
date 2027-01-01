@@ -1163,3 +1163,23 @@ Demo protocol 5, network protocol 48, game directory `valve`, 206,046 decoded
 entity frames, zero container framing errors, server map CRC 1997150937.
 The exact map is at the original host; 817 map polygons. Custom player models
 are not necessarily available in the stock assets catalog.
+
+## Recorded ReGameDLL death modifiers
+
+[Extended DeathMsg](https://github.com/rehlds/ReGameDLL_CS/pull/858) appends
+a 32-bit additional-data mask after the stock weapon string. Replay Lab decodes
+the exact additional coordinates, assistant slot and 32-bit KillRarity mask
+only when the known field layout has the expected length. The ordinary headshot
+byte remains supported. Unknown or truncated tail data do not establish kill
+modifiers. The HUD, round preview and typed inspector use the recorded fields;
+the UI never infers a wallbang, smoke kill or no-scope from scene geometry.
+CS2 death-notice artwork is from the same pinned
+[Juknum/counter-strike-icons Valve asset archive](https://github.com/Juknum/counter-strike-icons/tree/211ef3eb1c1870299b82e4b28ff42f6ce2cba16d)
+as the existing weapon sprite. Only SVG geometry and visual attributes are retained.
+
+X-ray cycles Off / Outline / Full with X or the main action. The Outline mode
+uses a depth-tested lightweight silhouette, without the Full mode's volumetric
+fill and glow. Sound ESP cycles Off / Important / All with Z and Layers.
+Important retains steps, weapon and grenade categories; both non-off modes
+use only recorded sound evidence, preserve round boundaries and keep existing
+category preferences.

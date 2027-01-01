@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <title>Replay Lab | HLDS.run</title>
-    <link rel="stylesheet" href="./releases/93969d43b4ff30fea4d1b74b/style.css" />
+    <link rel="stylesheet" href="./releases/c581b735cf6ae95a920fa947/style.css" />
   </head>
   <body>
     <main id="replayMain" data-replay-ready="false">
@@ -275,7 +275,7 @@
                 <label title="Estimated pre-punch marker, supported for AK47 only between uniquely matched consecutive HLTV shots. Requires No Recoil. Does not alter recorded camera or input history; no extrapolation after last shot.">HLTV recoil estimate <input id="hltvRecoilEstimateToggle" type="checkbox" disabled /></label>
                 <small class="muted" id="hltvRecoilEstimateStatus">Off</small>
                 <label title="Freeze the visual crosshair gap and opacity at the resting weapon value. The DEM's actual shots and impacts remain unchanged.">No Spread <input id="noSpreadSetting" type="checkbox" /></label>
-                <label title="Mark recorded spatial sound sources in first-person 3D, including through geometry. Not an audibility simulation. (Z)">Sound ESP <input id="soundEspToggle" type="checkbox" aria-keyshortcuts="Z" /></label>
+                <label title="Recorded spatial sound markers in first-person 3D. Important: movement, weapons and grenades. All: all recorded supported effects. Not an audibility simulation. (Z)">Sound ESP <select id="soundEspMode" aria-keyshortcuts="Z"><option value="off">Off</option><option value="important">Important</option><option value="all">All</option></select></label>
                 <label title="Observer-only view direction from recorded poses. Requires a checksum-matching map; not gunfire or hit prediction.">View direction rays <input id="gazeBeams" type="checkbox" /></label>
                 <label>Weapon motion <select id="weaponBob" aria-label="Weapon bob" title="Stable disables reconstructed motion. Recorded POV camera positions remain original."><option value="off" selected>Stable</option><option value="on">Original bob</option></select></label>
                 <label id="scopeStyleLabel" hidden>Scope <select id="scopeStyle" aria-label="Sniper scope reticle"><option value="vector">Clean HD</option><option value="stock">Original sprite</option></select></label>
@@ -446,6 +446,6 @@
         game assets are bundled.
       </footer>
     </main>
-    <script type="module" src="./releases/93969d43b4ff30fea4d1b74b/app.js"></script>
+    <script type="module" src="./releases/c581b735cf6ae95a920fa947/app.js"></script>
   </body>
 </html>
