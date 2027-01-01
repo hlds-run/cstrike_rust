@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "test": "bash scripts/check-release.sh",
-    "test:source": "node --test tests/unit/test-photo-keyframes.mjs tests/unit/test-photo-optics.mjs tests/unit/test-aim-history.mjs tests/unit/test-aim-telemetry.mjs tests/unit/test-player-actions.mjs tests/unit/test-kill-modifiers.mjs tests/unit/test-sound-esp.mjs"
+    "test:source": "node --test tests/unit/test-photo-keyframes.mjs tests/unit/test-photo-gif.mjs tests/unit/test-photo-optics.mjs tests/unit/test-aim-history.mjs tests/unit/test-aim-telemetry.mjs tests/unit/test-player-actions.mjs tests/unit/test-kill-modifiers.mjs tests/unit/test-sound-esp.mjs"
   }
 }

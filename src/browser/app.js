@@ -1133,7 +1133,7 @@ function decode(file, example=null,position=null) {
   }
   const gen = ++generation;
   clear();
-  demoInputBytes=file.size;demoMetadata.setFile(file);void bookmarks?.setFile(file,example);void recordingKey(file,example).then(key=>{if(generation===gen){photoRecordingKey=key;photoMode?.refreshPath();}}).catch(()=>{});
+  demoInputBytes=file.size;demoMetadata.setFile(file);void bookmarks?.setFile(file,example);void recordingKey(file,example).then(key=>{if(generation===gen){photoRecordingKey=key;photoMode?.refreshPath();photoMode?.refreshGif();}}).catch(()=>{});
   if(example)examplePlan={example,gen,ready:false,started:false,position,autoplay:position?.autoplay!==false,assetController:new AbortController()};
   restart();
   $("progress").removeAttribute("value");$("cancel").textContent="Cancel decoding";
@@ -2657,7 +2657,10 @@ function showTimelineContext(x,y,target,t=null){
    {id:"previous-round",label:"Previous round",run:()=>jump(-1,true)},
    {id:"next-round",label:"Next round",run:()=>jump(1,true)}
   ]},
-  ...(photoMode?.active?[{id:"camera-keys",label:"Camera keys",children:photoMode.timelineRows(at)},{separator:true}]:[]),
+  ...(photoMode?.active?[
+   {id:"clip-in",label:"Set clip In here",run:()=>photoMode.clipMark("in",at)},
+   {id:"clip-out",label:"Set clip Out here",run:()=>photoMode.clipMark("out",at)},
+   {id:"camera-keys",label:"Camera keys",children:photoMode.timelineRows(at)},{separator:true}]:[]),
   {id:"set-a",label:"Set repeat A here",hint:"Shift+I",run:()=>{seekHere();markReviewLoop("a");}},
   {id:"set-b",label:"Set repeat B here",hint:"Shift+O",run:()=>{seekHere();markReviewLoop("b");}},
   {id:"repeat",label:reviewLoop.enabled?"Stop A–B repeat":"Repeat A–B",hint:"Shift+L",disabled:!reviewLoop.valid,run:toggleReviewLoop},
@@ -2677,6 +2680,11 @@ photoMode=createPhotoMode({contextMenu:timelineMenu,viewer:$("viewer"),surface:$
  onFitPath:(a,b)=>{if(!meta||!(meta.end>meta.start))return;const viewport=$("timelineViewport"),rail=$("timelineRail"),gutter=parseFloat(getComputedStyle($("timelineContent")).getPropertyValue("--camera-gutter"))||0;
   const span=Math.max(.2,(b-a)*1.25+.15),duration=meta.end-meta.start;timelineZoom.zoomAt(duration/span,viewport.clientWidth/2);
   const rect=rail.getBoundingClientRect(),vrect=viewport.getBoundingClientRect(),target=rect.left+((a+b)/2-meta.start)/duration*rect.width;viewport.scrollLeft+=target-(vrect.left+(viewport.clientWidth+gutter)/2);},
+ // Clip handles point outward, so leave a larger usable margin than
+ // camera keys. Center inside the visible viewport, not under its gutter.
+ onFitClip:(a,b)=>{if(!meta||!(meta.end>meta.start))return;const viewport=$("timelineViewport"),rail=$("timelineRail"),duration=meta.end-meta.start;
+  const span=Math.max(.35,(b-a)*1.65+.25);timelineZoom.zoomAt(duration/span,viewport.clientWidth/2);
+  const rect=rail.getBoundingClientRect(),vrect=viewport.getBoundingClientRect(),target=rect.left+((a+b)/2-meta.start)/duration*rect.width;viewport.scrollLeft+=target-(vrect.left+viewport.clientWidth/2);},
  onPlayPath:(a,b)=>{stop();setDirectorEnabled(false,false);seek(a);photoMode.startPath();photoPathEnd=b;toggle();},
  onStopPhoto:()=>{if(playing)stop();},
  getGifRange:photoGifRange,onGifRange:showPhotoGifRange,captureGifFrames:capturePhotoGifFrames,

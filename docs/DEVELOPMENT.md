@@ -1105,6 +1105,20 @@ for renderer and mobile combinations).
 
 In Photo Mode open the **Clip** tab (G), select the start/end in playback-relative
 seconds or reuse an A–B selection. The interval stays marked on the main timeline.
+The green In/Out strip is an independent export range, not the A–B
+playback loop. Drag either handle with a mouse or touch, use arrow keys
+on a focused handle, or set In/Out from the playhead or timeline context
+menu. Fit clip zooms the timeline to the selected interval.
+
+Enable **Velocity** to edit the clip's speed envelope directly on its graph.
+Speed keys are expressed in source seconds and range from 0.125× to 8×.
+Linear, Smooth and Hold control interpolation; the preview and exported frames
+use the same integrated source-time mapping, including authored camera motion.
+Game audio follows this mapping as well: pitch changes naturally with speed
+(no pitch-preserving time stretch). Changing the range or speed invalidates
+the rendered preview. With Velocity disabled, the constant speed is unchanged.
+Both settings persist locally per recording.
+
 The **Telegram animation** preset produces a silent H.264 MP4; **Share video**
 uses H.264 + AAC; **Compact video** uses WebM VP9 + Opus; **AV1 efficient** uses
 WebM AV1 + Opus. Classic GIF is retained for image-only applications. These
@@ -1116,7 +1130,7 @@ not available, choose another or use GIF.
 Choose 10–60 FPS (GIF up to 30), long edge 480–3840 pixels (GIF up to 1920),
 viewport/wide/vertical/square/classic aspect ratio, compression 1–50 Mbps
 (variable target bitrate), optional 48 kHz stereo game audio at 96–256 kbps,
-and ¼×/½×/1×/2× speed. Presets are editable. Video outputs are limited to
+and ¼×/½×/1×/2× constant speed (or the Velocity envelope). Presets are editable. Video outputs are limited to
 60 seconds, 3600 frames and 256 MiB; GIF to 30 seconds, 900 frames and 256 MiB.
 The output estimate is a target, not a guaranteed file size. 4K and AV1 may
 be slow on mobile devices. Unavailable encoders report a specific error.
@@ -1141,7 +1155,8 @@ native WebCodecs and, if required, its AAC encoder extension. GIF uses gifenc
 settings persist locally; portrait mobile uses a dock below the viewport.
 
 Tests: `node --test web/test-photo-gif.mjs`, `web/test-photo-gif-browser.mjs`,
-`web/test-photo-clip-browser.mjs` (same Dust II fixtures; REPLAY_CLIP_SOUND_ROOT
+`web/test-photo-clip-browser.mjs`, `tests/browser/test-photo-velocity-browser.mjs` and
+`tests/browser/test-photo-clip-range-browser.mjs` (same Dust II fixtures; REPLAY_CLIP_SOUND_ROOT
 for recorded stock effect files, REPLAY_CLIP_CASES for backend/codec cases).
 
 

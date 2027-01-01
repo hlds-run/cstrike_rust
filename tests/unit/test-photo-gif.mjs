@@ -49,3 +49,24 @@ test("video has exact timestamps, even-sized frames, optional audio and expanded
  const q=gifFramePlan({...base,format:"av1",aspect:9/16,size:1920,fps:24,audio:true});assert.equal(q.width,1080);assert.equal(q.height,1920);assert.equal(q.includeAudio,true);
  assert.throws(()=>gifFramePlan({...base,format:"gif",fps:60}));assert.throws(()=>gifFramePlan({...base,format:"mp4",compression:0}));
 });
+
+test("velocity speed ramps map output time into monotonic real demo time",()=>{
+ const keys=[{time:5,speed:1},{time:6,speed:2}];
+ const p=gifFramePlan({...base,format:"mp4",fps:30,velocity:keys,audio:true});
+ assert.equal(p.includeAudio,true);assert.equal(p.frames.length,21);assert.equal(p.frames[0].time,5);
+ assert(Math.abs(p.frames[15].time-(5+Math.expm1(.5)))<1e-10);
+ assert(p.frames.every((f,i)=>i===0||f.time>p.frames[i-1].time));
+ assert.deepEqual(p,gifFramePlan({...base,format:"mp4",fps:30,velocity:keys,audio:true}));
+ const q=gifFramePlan({...base,format:"mp4",fps:30,velocity:[{time:5,speed:.5,ease:"hold"},{time:5.5,speed:2}]});
+ assert.equal(q.frames.length,38);assert.equal(q.frames[30].time,5.5);
+ assert.throws(()=>gifFramePlan({...base,velocity:[{time:5,speed:0}]}));
+ assert.throws(()=>gifFramePlan({...base,end:50,velocity:[{time:5,speed:.125}]}));
+});
+test("smooth velocity envelope is deterministic, monotonic and honors trimmed boundaries",()=>{
+ const velocity=[{time:5,speed:.25,ease:"smooth"},{time:6,speed:1}];
+ const p=gifFramePlan({...base,format:"mp4",fps:30,velocity});
+ assert(p.frames.length>45);assert(p.frames.every((f,i)=>i===0||f.time>p.frames[i-1].time));
+ const q=gifFramePlan({...base,start:5.25,end:5.75,format:"mp4",fps:30,velocity});
+ assert.equal(q.frames[0].time,5.25);assert(q.frames.at(-1).time<5.75);assert(q.frames.length<p.frames.length);
+ assert.deepEqual(q,gifFramePlan({...base,start:5.25,end:5.75,format:"mp4",fps:30,velocity}));
+});
