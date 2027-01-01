@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -25,7 +27,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/replay-lab-site"
           git archive HEAD | tar -xf - -C "$RUNNER_TEMP/replay-lab-site"
-          rm -rf "$RUNNER_TEMP/replay-lab-site/.github" "$RUNNER_TEMP/replay-lab-site/scripts" "$RUNNER_TEMP/replay-lab-site/docs"
+          rm -rf "$RUNNER_TEMP/replay-lab-site/.github" "$RUNNER_TEMP/replay-lab-site/scripts" "$RUNNER_TEMP/replay-lab-site/docs" "$RUNNER_TEMP/replay-lab-site/upstream"
       - name: Configure GitHub Pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
