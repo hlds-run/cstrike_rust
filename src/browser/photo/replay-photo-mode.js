@@ -4,6 +4,7 @@ import {createPhotoGif} from "./replay-photo-gif.js";
 import {BOKEH_SHAPES,PHOTO_DEFAULTS,PHOTO_LOOKS,PHOTO_GRADE_KEYS,blendPhotoLook,normalizePhotoSettings,focusPlaneDistance,warpPhotoUv} from "./replay-photo-optics.js";
 import {cameraRay,createMeasurementWorld} from "../radar/replay-measurement.js";
 import {moveFreeCamera} from "../camera/replay-free-camera.js";
+import {photoTabGlyph} from "../ui/replay-ui.js";
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=v=>((v+180)%360+360)%360-180;
 const STORAGE_KEY="cstrike.replay.photo.v1";
@@ -25,10 +26,32 @@ export function createPhotoMode({viewer,surface,toggle,getCamera,getMap,getTarge
  const head=el("header",{class:"photo-head"}),title=el("strong",{},"Photo Mode"),collapse=button("Settings",()=>showSettings(body.hidden),{"aria-controls":"photoSettings","aria-expanded":"true"}),save=button("PNG",()=>{if(gif.busy)gif.cancel();else if(selectedTab==="gif")void gif.run();else requestExport();},{"aria-label":"Export photo PNG",title:"Export PNG · Enter"}),exit=button("×",()=>close(),{"aria-label":"Exit photo mode",title:"Exit photo mode · Esc"});
  save.id="photoExport";head.append(title,collapse,save,exit);
  const body=el("div",{id:"photoSettings",class:"photo-settings"});
- const tabbar=el("div",{class:"photo-tabs",role:"group","aria-label":"Photo settings"}),pages={};
- function tab(id,label){const b=button(label,()=>selectTab(id),{"data-photo-tab":id,"aria-pressed":String(id==="camera")});tabbar.append(b);const page=el("div",{class:"photo-settings-page","data-photo-page":id});page.hidden=id!=="camera";pages[id]=page;return page;}
+ const tabbar=el("div",{id:"photoTabs",class:"photo-tabs",role:"tablist","aria-label":"Photo settings","aria-orientation":"horizontal"}),pages={},tabs={};
+ function tab(id,label){
+  const selected=id==="camera",tabId="photoTab-"+id,pageId="photoPage-"+id;
+  const b=button("",()=>selectTab(id),{id:tabId,class:"photo-tab",role:"tab","data-photo-tab":id,"aria-selected":String(selected),"aria-controls":pageId,tabindex:selected?"0":"-1"});
+  b.append(photoTabGlyph(id),el("span",{class:"photo-tab-label"},label));tabbar.append(b);tabs[id]=b;
+  const page=el("div",{id:pageId,class:"photo-settings-page",role:"tabpanel","data-photo-page":id,"aria-labelledby":tabId,tabindex:"0"});page.hidden=!selected;pages[id]=page;return page;
+ }
  const cameraTab=tab("camera","Camera"),pathTab=tab("path","Path"),lensTab=tab("lens","Lens"),gradeTab=tab("grade","Grade"),gifTab=tab("gif","Clip");
- function selectTab(id){if(id==="gif"&&inspectPose)inspect(false);if(id==="path")pathEditor.armAuto();selectedTab=id;for(const [key,p] of Object.entries(pages))p.hidden=key!==id;for(const b of tabbar.children)b.setAttribute("aria-pressed",String(b.dataset.photoTab===id));gif.select(id==="gif");resolutionLabel.hidden=id==="gif";syncExportButton();queueSave();}
+ function selectTab(id,focus=false){
+  if(!Object.hasOwn(tabs,id))return;
+  const moveFocus=focus||tabbar.contains(document.activeElement);
+  if(id==="gif"&&inspectPose)inspect(false);if(id==="path")pathEditor.armAuto();
+  selectedTab=id;
+  for(const [key,p] of Object.entries(pages))p.hidden=key!==id;
+  for(const [key,b] of Object.entries(tabs)){const selected=key===id;b.setAttribute("aria-selected",String(selected));b.tabIndex=selected?0:-1;}
+  if(moveFocus)tabs[id].focus({preventScroll:true});
+  gif.select(id==="gif");resolutionLabel.hidden=id==="gif";syncExportButton();queueSave();
+ }
+ // Automatic horizontal tabs. These keys belong to this control, not the
+ // document-level seek, camera path shortcuts or play/pause commands.
+ tabbar.addEventListener("keydown",event=>{
+  const focused=event.target?.closest?.('[role="tab"]');if(!focused||!tabbar.contains(focused)||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+  const keys=Object.keys(tabs),index=keys.indexOf(focused.dataset.photoTab);let next=null;
+  switch(event.key){case "ArrowLeft":next=keys[(index+keys.length-1)%keys.length];break;case "ArrowRight":next=keys[(index+1)%keys.length];break;case "Home":next=keys[0];break;case "End":next=keys.at(-1);break;case "Enter":case " ":next=keys[index];break;default:return;}
+  event.preventDefault();event.stopPropagation();if(next&&next!==selectedTab)selectTab(next,true);
+ });
  const status=el("small",{class:"photo-status",role:"status"},"Paused · free lens camera");
  body.append(tabbar,cameraTab,pathTab,lensTab,gradeTab,gifTab,status);panel.append(head,body);surface.append(canvas,guide,grid,panel);
  const controls=new Map(),outputs=new Map();
