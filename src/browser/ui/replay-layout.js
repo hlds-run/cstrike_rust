@@ -98,8 +98,8 @@ export function installReplayLayout({onProfile,onXrayMode,onNameLabels,onKeyLabe
  const quickHome=element("div",{id:"reviewQuickHome",class:"review-quick-home"});
  const quick=[get("aimReviewControls"),labelOf("aimHistoryToggle")];move(quickHome,...quick);analysis.append(quickHome);
  move(analysis,labelOf("aimHistoryMs"),get("aimHistoryStatus"));
- const speedLegend=element("small",{class:"aim-speed-legend",title:"Average angular speed between stored viewing directions. White 0°/s, yellow 180°/s, orange 540°/s, red 1080°/s and above. Unmeasured endpoints remain neutral. Color is not a cheat verdict."});
- speedLegend.append(element("span",{class:"aim-speed-gradient","aria-hidden":"true"}),element("span",{},"Aim speed · 0 → 1080+°/s"));
+ const speedLegend=element("small",{class:"aim-speed-legend",title:"Average angular speed between stored viewing directions. White 0°/s, light lime 90°/s, lime/green 240–430°/s, bright pink 580°/s, red 900°/s and above. Unmeasured endpoints remain neutral. Color is not a cheat verdict."});
+ speedLegend.append(element("span",{class:"aim-speed-gradient","aria-hidden":"true"}),element("span",{},"Aim speed · 0 → 900+°/s"));
  analysis.append(speedLegend);
  move(analysis,labelOf("gazeBeams"),labelOf("povAnalysisToggle"));
  const loopGroup=group(pageMap.review,"Repeat a segment"); onReviewLoop(loopGroup);

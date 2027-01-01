@@ -9,7 +9,8 @@ Your DEM stays on your device.
 | Directory | Responsibility |
 | --- | --- |
 | [upstream](../upstream) | Pinned Git submodule of the independently preserved Rust engine mirror. Do not edit it for Replay Lab changes. |
-| [patches/engine.patch](../patches/engine.patch) | Rust engine and WASM adapter delta only; no browser application code. |
+| [patches/engine.patch](../patches/engine.patch) | Modifications to existing upstream engine files only. |
+| [src/engine](../src/engine) | Replay Lab-owned Rust/WASM adapter crates and additional engine modules, overlaid onto the pinned checkout. |
 | [src/browser](../src/browser) | Editable browser source, grouped by responsibility. |
 | [tests](../tests) | Unit, recorded-fixture and real browser regression tests. |
 | [tools](../tools) | Diagnostic, map/asset and pack-generation utilities. |
@@ -56,7 +57,7 @@ flowchart LR
 
 ## Edit, test, publish
 
-1. Edit the appropriate `src/browser` module or engine patch; add tests in
+1. Edit the appropriate `src/browser` or `src/engine` module (engine patch only for existing upstream files); add tests in
    `tests`. If adding a source file, register its staged name in
    `scripts/browser-layout.json`.
 2. Run `./scripts/materialize-source.sh /tmp/replay-source`. This reconstructs

@@ -14,7 +14,10 @@ export function directionAngle(a,b){
  const cross=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
  return Math.atan2(Math.hypot(...cross),dot(u,v))*180/Math.PI;
 }
-const speedStops=[[0,[246,248,255]],[180,[255,224,121]],[540,[255,146,69]],[1080,[255,65,57]]];
+// Keep the normal range predominantly lime/green. Transition through a
+// cool, high-visibility pink for quick flicks, rather than a brown/orange
+// midrange that disappears on GoldSrc's warm map textures.
+const speedStops=[[0,[246,248,255]],[90,[224,255,166]],[240,[136,255,80]],[430,[67,255,125]],[580,[255,104,210]],[900,[255,18,40]]];
 // A fixed continuous color scale for average direction speed (degrees/second).
 // The upper anchor saturates color, not the measured angular speed.
 export function aimSpeedColor(rate){
@@ -112,7 +115,11 @@ export function drawAimHistory(canvas,frame,camera,slot,duration,removePunch=fal
  if(camera.fov<=44){c.beginPath();c.arc(w/2,h/2,h*7/16,0,Math.PI*2);c.clip();}
  for(let i=points.length-1;i>0;i--){const a=projectAimDirection(points[i].angles,camera,w,h),b=projectAimDirection(points[i-1].angles,camera,w,h);if(!a||!b||Math.hypot(a[0]-b[0],a[1]-b[1])>Math.hypot(w,h)*.7)continue;
   const fade=clamp(1-(frame.time-(points[i].time+points[i-1].time)/2)/seconds,0,1);if(fade<=0||Math.hypot(a[0]-b[0],a[1]-b[1])<.15)continue;
-  const rate=rates.get(points[i-1].time)??null;const rgb=aimSpeedColor(rate);c.strokeStyle=`rgba(${rgb.join(",")},${.18+.63*fade})`;c.lineWidth=(.45+.85*fade)*ratio;c.beginPath();c.moveTo(...a);c.lineTo(...b);c.stroke();count++;const segment=[a,b].map(p=>p.map(n=>Math.round(n/ratio*100)/100));if(projected.length<8)projected.push(segment);newest=segment;if(speeds.length===16)speeds.shift();speeds.push({time:points[i-1].time,rate:rate===null?null:Math.round(rate*100)/100,rgb});
+  const rate=rates.get(points[i-1].time)??null;const rgb=aimSpeedColor(rate);c.beginPath();c.moveTo(...a);c.lineTo(...b);
+  // A subtle darker backing keeps a one-pixel trajectory legible on sand,
+  // wood and bright walls. Both strokes fade; the widest is only 1.5 CSS px.
+  c.strokeStyle=`rgba(8,12,16,${.16+.38*fade})`;c.lineWidth=(.62+.88*fade)*ratio;c.stroke();
+  c.strokeStyle=`rgba(${rgb.join(",")},${.22+.72*fade})`;c.lineWidth=(.43+.75*fade)*ratio;c.stroke();count++;const segment=[a,b].map(p=>p.map(n=>Math.round(n/ratio*100)/100));if(projected.length<8)projected.push(segment);newest=segment;if(speeds.length===16)speeds.shift();speeds.push({time:points[i-1].time,rate:rate===null?null:Math.round(rate*100)/100,rgb});
  }
  // Draw a tiny dot only for real stored samples, never the interpolated endpoint.
  let marks=0;
@@ -120,7 +127,7 @@ export function drawAimHistory(canvas,frame,camera,slot,duration,removePunch=fal
   const p=projectAimDirection(row.angles,camera,w,h),fade=clamp(1-(frame.time-row.time)/seconds,0,1);
   if(!p||fade<=0||p[0]<0||p[0]>w||p[1]<0||p[1]>h)continue;
   if(camera.fov<=44&&Math.hypot(p[0]-w/2,p[1]-h/2)>h*7/16)continue;
-  const rgb=aimSpeedColor(rates.get(row.time));c.fillStyle=`rgba(${rgb.join(",")},${.22+.68*fade})`;c.beginPath();c.arc(p[0],p[1],(.60+.35*fade)*ratio,0,Math.PI*2);c.fill();marks++;
+  const rgb=aimSpeedColor(rates.get(row.time));c.fillStyle=`rgba(${rgb.join(",")},${.24+.70*fade})`;c.beginPath();c.arc(p[0],p[1],(.60+.35*fade)*ratio,0,Math.PI*2);c.fill();marks++;
  }
  c.restore();canvas.dataset.aimHistoryFrameMarks=String(marks);canvas.dataset.aimHistorySpeeds=JSON.stringify(speeds);canvas.dataset.aimHistorySource=source;canvas.dataset.aimHistorySampled=String(history.sampled);canvas.dataset.aimHistoryStoredCount=String(history.storedCount??points.length);canvas.dataset.aimHistorySegments=String(count);if(newest&&projected.at(-1)!==newest)projected.push(newest);canvas.dataset.aimHistoryPoints=JSON.stringify(projected);canvas.dataset.aimHistoryHead=JSON.stringify(projectAimDirection(camera.angles,camera,w,h).map(n=>Math.round(n/ratio*100)/100));
 }

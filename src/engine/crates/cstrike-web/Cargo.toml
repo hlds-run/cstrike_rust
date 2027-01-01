@@ -1,0 +1,23 @@
+[package]
+name = "cstrike-web"
+description = "Browser-local GoldSrc demo replay adapter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gs-common.workspace = true
+gs-hltv = { workspace = true, features = ["browser-replay"] }
+gs-formats.workspace = true
+gs-world.workspace = true
+gs-protocol.workspace = true
+gs-pmove.workspace = true
+serde_json = "1.0"
+wasm-bindgen = "=0.2.130"
+
+[lints]
+workspace = true

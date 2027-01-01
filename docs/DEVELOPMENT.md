@@ -184,7 +184,7 @@ commands are executed. Browser audio starts only after a user gesture.
 
 Run `./scripts/materialize-source.sh /path/to/worktree` to reconstruct the
 pinned engine plus the organized browser sources without editing the existing checkout.
-The script refuses to overwrite a nonempty directory. It applies only `patches/engine.patch` to the pinned engine; `src/browser` is staged into the temporary flat `web/` build layout. Install Rust 1.96 and
+The script refuses to overwrite a nonempty directory. It applies `patches/engine.patch` to existing upstream files and overlays the Replay Lab-owned Rust source in `src/engine`; `src/browser` is staged into the temporary flat `web/` build layout. Install Rust 1.96 and
 the `wasm32-unknown-unknown` target, plus wasm-bindgen-cli 0.2.130:
 
 ```sh
@@ -1195,8 +1195,8 @@ not proof of a physical input. The original POV action bits remain unchanged.
 
 Aim History retains its thin fading trail and recorded sample points, but the
 segment and point color encode angular speed (degrees per recorded second).
-The consistent continuous palette runs white → yellow → orange → red,
-independent of replay speed, viewport zoom and display FPS. The current
+The consistent continuous palette runs white → lime/green → pink → vivid red,
+independent of replay speed, viewport zoom and display FPS. Saturated red starts at 900°/s, and a subtle dark backing helps on bright and warm backgrounds without exceeding 1.5 CSS pixels. The current
 presented/interpolated endpoint does not generate an invented speed sample.
 The Review disclosure contains a small legend; colors are descriptive, not
 a cheating verdict.
@@ -1206,7 +1206,7 @@ a cheating verdict.
 
 Clone with `git clone --recurse-submodules https://github.com/hlds-run/replay-lab.git`
 or initialize an existing checkout with `git submodule update --init`.
-The Git link records the exact upstream commit; `patches/engine.patch` is applied in
+The Git link records the exact upstream commit; `patches/engine.patch` and the owned `src/engine` files are applied in
 a separate directory by `scripts/materialize-source.sh`. The submodule stays
 clean, and release builds never depend on the author's live repository.
 
