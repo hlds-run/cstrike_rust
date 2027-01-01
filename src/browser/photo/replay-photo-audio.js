@@ -1,6 +1,7 @@
 // Render the recorded game-effect timeline offline, without moving or
 // recording the visible replay or the device microphone.
 import {ambientAt,stereoGain,effectGain,qualityFilter,movementMix,detailMix,isMovementEffect,isKnifeSwingEffect,isSprayEffect,connectPeakGuard} from "../audio/replay-audio.js";
+import {velocityTrack} from "./replay-photo-velocity.js";
 const channel=e=>e.source==="recordedRadio"?"radio:"+e.sender:e.entity+":"+e.channel;
 const changed=e=>(e.flags&192)!==0;
 const rate=48000;
@@ -12,6 +13,10 @@ export function clipAudioEvents(audio,plan){
  return [...ambient.map(r=>({...r.event,time:start-30,resumeOffset:r.offset})),...rows];
 }
 export async function renderClipAudio(audio,plan,cameras,signal,notify=()=>{}){
+ const envelope=Array.isArray(plan.velocity)?velocityTrack(plan.start,plan.end,plan.speed,plan.velocity):null;
+ const outputAt=t=>envelope?envelope.outputAt(t):(t-plan.start)/plan.speed;
+ const sourceAt=t=>envelope?envelope.sourceAt(t):plan.start+t*plan.speed;
+ const speedAt=t=>envelope?envelope.speedAt(t):plan.speed;
  const check=()=>{if(signal.aborted)throw Error("Clip export canceled");};check();
  const ctx=new OfflineAudioContext(2,Math.max(1,Math.round(plan.seconds*rate)),rate);
  const rows=clipAudioEvents(audio,plan),paths=[...new Set(rows.filter(e=>e.kind==="sound"&&audio.effectEnabled(e.path)&&e.path).map(e=>e.path))];
@@ -43,17 +48,17 @@ export async function renderClipAudio(audio,plan,cameras,signal,notify=()=>{}){
   const finish=Math.min(plan.end,e.endAt??Infinity);if(finish<=plan.start)continue;
   let pitch=e.pitch/100,volume=e.volume,elapsed=e.resumeOffset??0,previous=e.time;
   for(const c of changes){if(c.time>=plan.start)break;elapsed+=(c.time-previous)*pitch;previous=c.time;if(c.flags&128&&c.pitch>0)pitch=c.pitch/100;if(c.flags&64)volume=c.volume;}
-  const first=Math.max(e.time,plan.start),at=(first-plan.start)/plan.speed;
+  const first=Math.max(e.time,plan.start),at=outputAt(first);
   elapsed+=Math.max(0,first-previous)*pitch;
   const buf=sample.buffer,rawLoop=sample.info.loop,loop=rawLoop&&rawLoop[0]>=0&&rawLoop[0]<(rawLoop[1]??buf.duration)&&(rawLoop[1]??buf.duration)<=buf.duration+1/rate?[rawLoop[0],Math.min(rawLoop[1]??buf.duration,buf.duration)]:null;
   if(elapsed>=buf.duration&&!loop)continue;
   if(loop&&elapsed>=loop[1])elapsed=loop[0]+(elapsed-loop[0])%(loop[1]-loop[0]);
-  const source=ctx.createBufferSource(),left=ctx.createGain(),right=ctx.createGain(),merge=ctx.createChannelMerger(2);source.buffer=buf;source.playbackRate.value=pitch*plan.speed;
+  const source=ctx.createBufferSource(),left=ctx.createGain(),right=ctx.createGain(),merge=ctx.createChannelMerger(2);source.buffer=buf;source.playbackRate.value=pitch*speedAt(first);
   if(loop){source.loop=true;[source.loopStart,source.loopEnd]=loop;}
   source.connect(left);source.connect(right);left.connect(merge,0,0);right.connect(merge,0,1);
   merge.connect(isMovementEffect(e.path)&&movement?movement.input:isKnifeSwingEffect(e.path)&&detail?detail.knife:isSprayEffect(e.path)&&detail?detail.spray:master);
   let ci=changes.findIndex(c=>c.time>=first);if(ci<0)ci=changes.length;
-  const end=Math.min(plan.seconds,(finish-plan.start)/plan.speed);
+  const end=Math.min(plan.seconds,outputAt(finish));
   // Dynamic positional mixing follows the actual authored clip camera, sampled
   // at output frame cadence. Local-only predicted cues retain recorder identity.
   const gainAt=(t,cam,initial=false)=>{
@@ -65,8 +70,30 @@ export async function renderClipAudio(audio,plan,cameras,signal,notify=()=>{}){
   };
   const n=Math.max(0,Math.min(cameras.length-1,Math.floor(at*plan.fps)));gainAt(at,cameras[n],true);
   // Buffer-source pitch automation uses recorded replay-time changes.
-  for(const c of changes.slice(ci)){const t=(c.time-plan.start)/plan.speed;if(t>end)break;if(c.flags&128&&c.pitch>0)source.playbackRate.setValueAtTime(c.pitch/100*plan.speed,t);}
-  for(let i=n+1;i<cameras.length;i++){const t=i/plan.fps;if(t>=end)break;while(ci<changes.length&&changes[ci].time<=plan.start+t*plan.speed){if(changes[ci].flags&64)volume=changes[ci].volume;ci++;}gainAt(t,cameras[i]);}
+  if(!envelope){
+   for(const c of changes.slice(ci)){const t=outputAt(c.time);if(t>end)break;if(c.flags&128&&c.pitch>0)source.playbackRate.setValueAtTime(c.pitch/100*plan.speed,t);}
+  }else{
+   // Use output-time curves for continuously variable pitch. Break curves at
+   // every source key and every recorded pitch receipt, so held ramps and
+   // recorded pitch changes retain their exact timing. Web Audio interpolates
+   // between samples; at 240 Hz this tracks the same retiming as video.
+   const pitchEvents=changes.slice(ci).filter(c=>(c.flags&128)&&c.pitch>0&&c.time<finish);
+   const edges=[...new Set([first,...envelope.breaks.filter(t=>t>first&&t<finish),...pitchEvents.map(c=>c.time).filter(t=>t>first),finish])].sort((a,b)=>a-b);
+   let pi=0;
+   for(let j=1;j<edges.length;j++){
+    const a=edges[j-1],b=edges[j],t0=outputAt(a),t1=outputAt(b);
+    while(pi<pitchEvents.length&&pitchEvents[pi].time<=a){pitch=pitchEvents[pi++].pitch/100;}
+    if(t1<=t0)continue;
+    const steps=Math.max(2,Math.ceil((t1-t0)*240)+1),values=new Float32Array(steps);
+    for(let k=0;k<steps;k++){
+     // The left limit at a held key avoids smearing a discontinuity.
+     const t=k===steps-1?Math.max(a,b-1e-8):sourceAt(t0+(t1-t0)*k/(steps-1));
+     values[k]=pitch*speedAt(t);
+    }
+    source.playbackRate.setValueCurveAtTime(values,t0,t1-t0);
+   }
+  }
+  for(let i=n+1;i<cameras.length;i++){const t=i/plan.fps;if(t>=end)break;while(ci<changes.length&&changes[ci].time<=sourceAt(t)){if(changes[ci].flags&64)volume=changes[ci].volume;ci++;}gainAt(t,cameras[i]);}
   try{source.start(at,elapsed);source.stop(end);scheduled++;}catch{}
  }
  check();const rendered=await ctx.startRendering();check();

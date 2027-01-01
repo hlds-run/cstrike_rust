@@ -3505,3 +3505,44 @@ body.replay-immersive{overflow:hidden;overscroll-behavior:none;}
 /* Aim trail speed legend exists only inside the disclosed Review controls. */
 .aim-speed-legend{display:flex;align-items:center;gap:6px;color:var(--muted,#aab8ca);font-size:10px;line-height:1.3}
 .aim-speed-gradient{width:44px;height:4px;flex:0 0 44px;border-radius:4px;background:linear-gradient(90deg,#f6f8ff 0%,#e0ffa6 10%,#88ff50 26.667%,#43ff7d 47.778%,#ff68d2 64.444%,#ff1228 100%)}
+
+#viewer .photo-velocity-chart{display:block;width:100%;height:auto;background:#101923;border:1px solid #33475b;border-radius:4px;touch-action:none}
+#viewer .photo-velocity-chart[hidden],#viewer #photoVelocity [hidden]{display:none!important}
+#viewer .photo-velocity-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+#viewer .photo-velocity-fields label{min-width:0;display:grid;gap:3px;font-size:10px;color:#b9cbda}
+#viewer .photo-velocity-fields :is(input,select){min-width:0;width:100%;box-sizing:border-box;font-size:11px;padding:4px}
+/* Contextual Clip lane uses the same horizontal axis as the main event rail.
+   Green on its own lower strip; purple review A–B stays above. */
+#viewer #timelineRail:has(#photoClipLane:not([hidden])){margin-bottom:28px}
+#viewer #photoClipLane{position:absolute;top:100%;left:0;right:0;height:26px;box-sizing:border-box;cursor:default;background:linear-gradient(180deg,#152b2899,#142530aa);border-bottom:1px solid #33564b;z-index:7;touch-action:none;user-select:none;--clip-handle-width:28px;--clip-lane-height:26px}
+#viewer :is(#photoClipLane,#photoClipTimelineTools)[hidden]{display:none!important}
+#viewer #photoClipLane .photo-clip-strip{pointer-events:none;position:absolute;inset-block:4px 3px;border-inline:1px solid #7ddbb7;background:#74c9a638;box-sizing:border-box;border-radius:1px}
+#viewer #photoClipLane[data-valid="false"] .photo-clip-strip{background:#dca57325;border-color:#dfa974}
+#viewer #photoClipLane .photo-clip-handle{position:absolute;top:2px;box-sizing:border-box;height:22px;min-height:22px;min-width:var(--clip-handle-width);width:var(--clip-handle-width);display:grid;place-items:center;padding:1px 3px;border:1px solid #b5f6df;border-radius:4px;background:#1f493c;color:#b5f6df;font-size:10px;font-weight:650;cursor:ew-resize;touch-action:none;z-index:2;white-space:nowrap}
+#viewer #photoClipLane .photo-clip-handle[data-edge="in"]{left:clamp(0px,calc(var(--clip-x) - var(--clip-handle-width)),calc(100% - var(--clip-handle-width)));border-right:2px solid #d5fff0;border-top-right-radius:0;border-bottom-right-radius:0}
+#viewer #photoClipLane .photo-clip-handle[data-edge="out"]{left:clamp(0px,var(--clip-x),calc(100% - var(--clip-handle-width)));border-left:2px solid #d5fff0;border-top-left-radius:0;border-bottom-left-radius:0}
+#viewer #photoClipLane[data-split="true"]{height:calc(2 * var(--clip-lane-height))}
+#viewer #timelineRail:has(#photoClipLane[data-split="true"]:not([hidden])){margin-bottom:54px}
+#viewer #photoClipLane[data-split="true"] .photo-clip-handle[data-edge="out"]{top:calc(var(--clip-lane-height) + 2px)}
+#viewer #photoClipLane .photo-clip-handle:focus-visible,#viewer #photoClipTimelineTools button:focus-visible{outline:2px solid white;outline-offset:1px}
+#viewer #photoClipLane[data-dragging="true"] .photo-clip-handle:not(:disabled){background:#30654f}
+#viewer #photoClipTimelineTools{display:flex;align-items:center;gap:4px;margin:2px 0 0;padding:2px 0;min-width:0;color:#9edcbf;font-size:10px;font-variant-numeric:tabular-nums}
+#viewer #photoClipTimelineTools button{min-width:0;min-height:25px;padding:2px 7px;font-size:10px;color:#b8f5d9;background:#213e34;border:1px solid #487c66;white-space:nowrap;touch-action:manipulation}
+#viewer #photoClipRangeLabel{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(pointer:coarse){
+ #viewer #timelineRail:has(#photoClipLane:not([hidden])){margin-bottom:38px}
+ #viewer #photoClipLane{height:36px;--clip-handle-width:38px;--clip-lane-height:36px}
+ #viewer #timelineRail:has(#photoClipLane[data-split="true"]:not([hidden])){margin-bottom:74px}
+ #viewer #photoClipLane .photo-clip-handle{height:32px;min-height:32px;font-size:11px}
+ #viewer #photoClipTimelineTools button{min-height:36px;font-size:11px}
+}
+/* The additional range tools reduce available portrait height. Do not let the
+   sticky preview footer overlap the sticky tabs or make settings unreachable. */
+@media(max-width:700px) and (orientation:portrait){
+ #viewer .photo-panel[data-portrait-inline="true"] .photo-clip-footer,#viewer .photo-panel[data-portrait-dock="true"] .photo-clip-footer{position:static}
+ #viewer .photo-settings{scroll-padding-top:58px;scroll-padding-bottom:6px}
+}
+@media(max-height:480px) and (orientation:landscape){
+ #viewer .photo-clip-footer{position:static}
+ #viewer .photo-settings{scroll-padding-top:50px;scroll-padding-bottom:6px}
+}
