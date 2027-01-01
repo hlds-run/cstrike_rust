@@ -1144,3 +1144,22 @@ settings persist locally; portrait mobile uses a dock below the viewport.
 Tests: `node --test web/test-photo-gif.mjs`, `web/test-photo-gif-browser.mjs`,
 `web/test-photo-clip-browser.mjs` (same Dust II fixtures; REPLAY_CLIP_SOUND_ROOT
 for recorded stock effect files, REPLAY_CLIP_CASES for backend/codec cases).
+
+
+## Experimental non-CS GoldSrc playback
+
+The DEM header game directory selects neutral presentation for non-CS games.
+Counter-Strike team/economy interpretations and DeathMsg headshot assumptions
+do not apply to other mods. The generic player picker uses recorded entities,
+the header shows replay time, and the scoreboard reports presence and held models,
+not fabricated combat statistics. Game-specific protocol interpretations, effects,
+weapon animations and unknown custom models are not certified for other games.
+
+Verified Half-Life Deathmatch fixture: [HLDM.ORG Crossfire](https://hldm.org/en/demos/2e5be6018b650bc0/),
+a public community HLTV match, 14 December 2026, 39:58. The original source
+does not allow cross-origin fetch, so Examples links to the demo download and
+matching BSP / stock WAD for local import. It is not copied into this repository.
+Demo protocol 5, network protocol 48, game directory `valve`, 206,046 decoded
+entity frames, zero container framing errors, server map CRC 1997150937.
+The exact map is at the original host; 817 map polygons. Custom player models
+are not necessarily available in the stock assets catalog.
