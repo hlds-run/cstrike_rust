@@ -1183,3 +1183,21 @@ fill and glow. Sound ESP cycles Off / Important / All with Z and Layers.
 Important retains steps, weapon and grenade categories; both non-off modes
 use only recorded sound evidence, preserve round boundaries and keep existing
 category preferences.
+
+## Motion review additions
+
+HLTV does not record physical keypresses. The optional key display can now
+show a short, visually distinct inferred Space cue when continuous stored
+observations support a jump-like upward impulse followed by ballistic motion.
+Ladder-like departures require a preceding climbing segment and an outgoing
+impulse. Falling, teleport, changed hulls, round/identity boundaries and
+inadequate sample gaps do not establish a jump. These are candidate movements,
+not proof of a physical input. The original POV action bits remain unchanged.
+
+Aim History retains its thin fading trail and recorded sample points, but the
+segment and point color encode angular speed (degrees per recorded second).
+The consistent continuous palette runs white → yellow → orange → red,
+independent of replay speed, viewport zoom and display FPS. The current
+presented/interpolated endpoint does not generate an invented speed sample.
+The Review disclosure contains a small legend; colors are descriptive, not
+a cheating verdict.
