@@ -84,4 +84,4 @@ Replay Lab targets GoldSrc demo playback. Counter-Strike 1.6 HLTV/POV and KZ/bho
 
 **Developers:** [Architecture, build instructions, detailed feature reference and test notes](docs/DEVELOPMENT.md) · [Media provenance](docs/media/README.md)
 
-Based on [moondev10/cstrike_rust](https://github.com/moondev10/cstrike_rust). Upstream copyright and MIT license are preserved.
+Based on [moondev10/cstrike_rust](https://github.com/moondev10/cstrike_rust). Upstream copyright and MIT license are preserved; the pinned source dependency is preserved in our [independent mirror](https://github.com/hlds-run/cstrike-rust-upstream).

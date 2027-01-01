@@ -1,7 +1,7 @@
 # Replay Lab — developer reference
 
 An independent browser adapter for [moondev10/cstrike_rust](https://github.com/moondev10/cstrike_rust),
-pinned at `1a5d346ad94e904e6411af10c9c466e40eaab69a`. Upstream copyright and MIT license are preserved.
+pinned at `1a5d346ad94e904e6411af10c9c466e40eaab69a`. Upstream copyright and MIT license are preserved. The Git submodule `upstream/` points to our independent [source mirror](https://github.com/hlds-run/cstrike-rust-upstream).
 
 Replay Lab is maintained in [hlds-run/replay-lab](https://github.com/hlds-run/replay-lab).
 Open the canonical site at [hlds-run.github.io/replay-lab/](https://hlds-run.github.io/replay-lab/). The former cstrike_rust URL redirects with its replay parameters intact.
@@ -1201,3 +1201,30 @@ independent of replay speed, viewport zoom and display FPS. The current
 presented/interpolated endpoint does not generate an invented speed sample.
 The Review disclosure contains a small legend; colors are descriptive, not
 a cheating verdict.
+
+
+## Preserved upstream dependency
+
+Clone with `git clone --recurse-submodules https://github.com/hlds-run/replay-lab.git`
+or initialize an existing checkout with `git submodule update --init`.
+The Git link records the exact upstream commit; `source.patch` is applied in
+a separate directory by `scripts/materialize-source.sh`. The submodule stays
+clean, and release builds never depend on the author's live repository.
+
+The independent mirror preserves both the original pinned history and the
+rewritten upstream history, under `replay-lab-pinned-2026-12-21` and
+`upstream-2026-12-31`. Neither preservation ref should be force-updated or
+deleted. Upstream updates are reviewed in a separate branch: preserve the new
+revision in the mirror, update the Git link, rebase the patch, rebuild the
+WASM, then run automated and actual demo regression tests before publication.
+Original source authorship and license are retained.
+
+For disconnected recovery, provide the full Git bundle (with an advertised ref
+at the exact pinned revision) to `REPLAY_UPSTREAM_BUNDLE`:
+
+```sh
+REPLAY_UPSTREAM_BUNDLE=/path/to/cstrike-rust-upstream.bundle ./scripts/materialize-source.sh /tmp/replay-source
+```
+
+This path and an initialized submodule both work without a network connection.
+The mirror's current `main` is not used as a floating build dependency.
