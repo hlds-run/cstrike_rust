@@ -482,14 +482,16 @@ index d162e0e..7c5189b 100644
 @@ -7,0 +8 @@ pub mod events;
 +mod fire_choices;
 diff --git a/crates/cstrike-game/src/game/scene.rs b/crates/cstrike-game/src/game/scene.rs
-index bc75c5b..55eaa05 100644
+index bc75c5b..35ee0c9 100644
 --- a/crates/cstrike-game/src/game/scene.rs
 +++ b/crates/cstrike-game/src/game/scene.rs
-@@ -913,0 +914 @@ impl Running {
+@@ -913,0 +914,3 @@ impl Running {
 +                    replay_xray: Vec::new(),
-@@ -977 +978 @@ impl Running {
++                    replay_outline_only: false,
++                    replay_smoke:Vec::new(),
+@@ -977 +980 @@ impl Running {
 -            scene: Scene { brushes, studios, sprites, shadows, transparent, particles, effects: effect_batches, normal, only_client_draw, dlights, overlay, layers: claims.layers, skip_world: claims.world, hdr: claims.hdr },
-+            scene: Scene { brushes, studios, replay_xray:Vec::new(), replay_smoke:Vec::new(), sprites, shadows, transparent, particles, effects: effect_batches, normal, only_client_draw, dlights, overlay, layers: claims.layers, skip_world: claims.world, hdr: claims.hdr },
++            scene: Scene { brushes, studios, replay_xray:Vec::new(), replay_outline_only:false, replay_smoke:Vec::new(), sprites, shadows, transparent, particles, effects: effect_batches, normal, only_client_draw, dlights, overlay, layers: claims.layers, skip_world: claims.world, hdr: claims.hdr },
 diff --git a/crates/cstrike-web-render/Cargo.toml b/crates/cstrike-web-render/Cargo.toml
 new file mode 100644
 index 0000000..a86662e
@@ -532,10 +534,10 @@ index 0000000..a86662e
 +workspace = true
 diff --git a/crates/cstrike-web-render/src/lib.rs b/crates/cstrike-web-render/src/lib.rs
 new file mode 100644
-index 0000000..5a62c99
+index 0000000..559da33
 --- /dev/null
 +++ b/crates/cstrike-web-render/src/lib.rs
-@@ -0,0 +1,1530 @@
+@@ -0,0 +1,1532 @@
 +//! Browser-specific canvas and memory asset boundary. Core rendering remains in gs-render.
 +mod replay_effects;
 +mod replay_review_geometry;
@@ -1391,6 +1393,7 @@ index 0000000..5a62c99
 +        let mut review_hitboxes=Vec::new();
 +        self.scene.studios.clear();
 +        self.scene.replay_xray.clear();
++        self.scene.replay_outline_only=frame["replayXrayMode"]=="outline";
 +        self.scene.replay_smoke.clear();
 +        self.scene.sprites.clear();
 +        self.scene.effects.clear();
@@ -1513,7 +1516,7 @@ index 0000000..5a62c99
 +                    let grenade=if name.eq_ignore_ascii_case("models/w_flashbang.mdl"){Some("flashbang")}
 +                        else if name.eq_ignore_ascii_case("models/w_hegrenade.mdl"){Some("hegrenade")}
 +                        else if name.eq_ignore_ascii_case("models/w_smokegrenade.mdl"){Some("smokegrenade")}else{None};
-+                    if frame["replayXray"]==true&&blend>0. {
++                    if frame["replayXray"]==true&&!self.scene.replay_outline_only&&blend>0. {
 +                        let index=self.scene.studios.len();
 +                        if let Some(state)=objective {
 +                            self.scene.replay_xray.push((index,[0.,1.,0.,0.65],0.,index));
@@ -2024,6 +2027,7 @@ index 0000000..5a62c99
 +        self.camera_pose["effectStreakVertices"] = serde_json::json!(replay_effects::streaks(self.tracer_dot, &mut self.scene, &frame, &view, w, h));
 +        self.camera_pose["recordedTentEffects"] = replay_effects::recorded_tents(&self.sprites,&self.models,&self.renderer,&mut self.scene,&self.spatial,&frame,&view,w,h,sky_color,sky_vec);
 +        self.camera_pose["effectSpriteCount"] = serde_json::json!(self.scene.sprites.len());
++        self.camera_pose["xrayMode"] = serde_json::json!(if frame["replayXray"]!=true {"off"}else if self.scene.replay_outline_only{"outline"}else{"full"});
 +        self.camera_pose["xrayModels"] = serde_json::json!(xray_slots);
 +        self.camera_pose["xrayObjectives"] = serde_json::json!(xray_objectives);
 +        self.camera_pose["xrayGrenades"] = serde_json::json!(xray_grenades);
@@ -2920,10 +2924,10 @@ index 0000000..98a64c0
 +workspace = true
 diff --git a/crates/cstrike-web/src/lib.rs b/crates/cstrike-web/src/lib.rs
 new file mode 100644
-index 0000000..bec0feb
+index 0000000..e38544e
 --- /dev/null
 +++ b/crates/cstrike-web/src/lib.rs
-@@ -0,0 +1,2429 @@
+@@ -0,0 +1,2501 @@
 +use gs_common::layout::{
 +    clientdata as cd, demo_entry as d, demo_header as h, demo_info as di, entity_state as e,
 +    ref_params as rp,
@@ -3385,7 +3389,16 @@ index 0000000..bec0feb
 +                            if let Some(s)=payload.get(end+1..end+3){events.push(json!({"time":time,"kind":"score","team":cstr(&payload[..end]),"score":i16::from_le_bytes([s[0],s[1]])}));}
 +                        }
 +                    }
-+                    "DeathMsg" if len>=4 => events.push(json!({"time":time,"kind":"death","killer":payload[0],"victim":payload[1],"killerName":player_name(payload[0]),"victimName":player_name(payload[1]),"headshot":payload[2]!=0,"weapon":cstr(&payload[3..])})),
++                    "DeathMsg" if len>=4 => {
++                        let mut row=json!({"time":time,"kind":"death","killer":payload[0],"victim":payload[1],"killerName":player_name(payload[0]),"victimName":player_name(payload[1]),"headshot":payload[2]!=0,"weapon":cstr(&payload[3..])});
++                        if let Some((flags,position,assistant,rarity))=death_message_extension(payload){
++                            row["deathMessageFlags"]=json!(flags);
++                            if let Some(position)=position{row["deathPosition"]=json!(position);}
++                            if let Some(assistant)=assistant{row["assistant"]=json!(assistant);if assistant>0{row["assistantName"]=json!(player_name(assistant));}}
++                            if let Some(rarity)=rarity{row["killRarity"]=json!(rarity);}
++                        }
++                        events.push(row);
++                    },
 +                    "ScoreInfo" if len>=9 => events.push(json!({"time":time,"kind":"playerScore","slot":payload[0],"kills":i16::from_le_bytes([payload[1],payload[2]]),"deaths":i16::from_le_bytes([payload[3],payload[4]])})),
 +                    "SpecHealth2" if len==2 => events.push(json!({"time":time,"kind":"health","slot":payload[1],"health":payload[0]})),
 +                    "HLTV" if len==2 && payload[1]&0x80!=0 => events.push(json!({"time":time,"kind":"health","slot":payload[0],"health":payload[1]&0x7f})),
@@ -4287,6 +4300,60 @@ index 0000000..bec0feb
 +    Some(row)
 +}
 +
++/// ReGameDLL_CS SendDeathMessage appends a 32-bit field mask after the
++/// NUL-terminated stock weapon string. Read only the documented fields and
++/// require an exact length; unknown/truncated extensions do not invent facts.
++/// The actual writer uses WRITE_LONG for rarity, despite an older enum comment.
++fn death_message_extension(p:&[u8])->Option<(u32,Option<[f32;3]>,Option<u8>,Option<u32>)>{
++    if p.len()<4||p[2]>1{return None;}
++    let weapon=p.get(3..)?;
++    let end=weapon.iter().position(|&b|b==0)?;
++    let mut tail=weapon.get(end+1..)?;
++    let flags=u32::from_le_bytes(tail.get(..4)?.try_into().ok()?);
++    if flags==0||flags&!7!=0{return None;}
++    tail=&tail[4..];
++    let position=if flags&1!=0{
++        let bytes=tail.get(..6)?;
++        let coord=|at:usize|f32::from(i16::from_le_bytes([bytes[at],bytes[at+1]]))/8.0;
++        tail=&tail[6..];Some([coord(0),coord(2),coord(4)])
++    }else{None};
++    let assistant=if flags&2!=0{
++        let slot=*tail.first()?;if slot>32{return None;}tail=&tail[1..];Some(slot)
++    }else{None};
++    let rarity=if flags&4!=0{
++        let value=u32::from_le_bytes(tail.get(..4)?.try_into().ok()?);tail=&tail[4..];Some(value)
++    }else{None};
++    tail.is_empty().then_some((flags,position,assistant,rarity))
++}
++
++#[cfg(test)]
++mod death_message_extension_tests{
++    use super::*;
++    #[test]
++    fn exact_extended_fields_and_legacy(){
++        let base=b"\x01\x02\x01ak47\x00";
++        assert!(death_message_extension(base).is_none());
++        let mut bytes=base.to_vec();bytes.extend(7u32.to_le_bytes());for x in [80i16,-160,24]{bytes.extend(x.to_le_bytes());}bytes.push(3);bytes.extend(0x23bu32.to_le_bytes());
++        assert_eq!(death_message_extension(&bytes),Some((7,Some([10.,-20.,3.]),Some(3),Some(0x23b))));
++        for len in base.len()..bytes.len(){assert!(death_message_extension(&bytes[..len]).is_none());}
++        bytes.push(0);assert!(death_message_extension(&bytes).is_none());
++        let mut unknown=base.to_vec();unknown.extend(8u32.to_le_bytes());assert!(death_message_extension(&unknown).is_none());
++        let mut rarity=base.to_vec();rarity.extend(4u32.to_le_bytes());rarity.extend(0x80000200u32.to_le_bytes());
++        assert_eq!(death_message_extension(&rarity),Some((4,None,None,Some(0x80000200))));
++    }
++    #[test]
++    fn all_flag_combinations(){
++        for flags in 1u32..=7{
++            let mut bytes=b"\x01\x02\x00knife\x00".to_vec();bytes.extend(flags.to_le_bytes());
++            if flags&1!=0{bytes.extend([0u8;6]);}
++            if flags&2!=0{bytes.push(0);}
++            if flags&4!=0{bytes.extend(0x10u32.to_le_bytes());}
++            let actual=death_message_extension(&bytes).unwrap();
++            assert_eq!(actual.0,flags);assert_eq!(actual.1.is_some(),flags&1!=0);assert_eq!(actual.2.is_some(),flags&2!=0);assert_eq!(actual.3.is_some(),flags&4!=0);
++        }
++    }
++}
++
 +/// Decode whitelisted recorded fields without interpreting server text or
 +/// executing client commands. All sizes checked before indexing.
 +fn protocol_user_fields(time:f64,name:&str,p:&[u8],local:Option<i32>,max_clients:i32)->Option<Value>{
@@ -4301,7 +4368,16 @@ index 0000000..bec0feb
 +        "TeamInfo" if len>=2&&slot_valid(p[0])=>json!({"time":time,"slot":p[0],"team":safe_name(&p[1..])}),
 +        "TeamScore" if len>=3=>{let at=p.iter().position(|&b|b==0)?;if at+3!=len{return None;}
 +            json!({"time":time,"team":safe_name(&p[..at]),"score":i16at(at+1)})},
-+        "DeathMsg" if len>=4=>json!({"time":time,"killer":p[0],"victim":p[1],"headshot":p[2]!=0,"weapon":safe_name(&p[3..])}),
++        "DeathMsg" if len>=4=>{
++            let mut row=json!({"time":time,"killer":p[0],"victim":p[1],"headshot":p[2]!=0,"weapon":safe_name(&p[3..])});
++            if let Some((flags,position,assistant,rarity))=death_message_extension(p){
++                row["deathMessageFlags"]=json!(flags);
++                if let Some(position)=position{row["deathPosition"]=json!(position);}
++                if let Some(assistant)=assistant{row["assistant"]=json!(assistant);}
++                if let Some(rarity)=rarity{row["killRarity"]=json!(rarity);}
++            }
++            row
++        },
 +        "ScoreInfo" if len==9=>json!({"time":time,"slot":p[0],"frags":i16at(1),"deaths":i16at(3),"class":i16at(5),"team":i16at(7)}),
 +        "SpecHealth2" if len==2=>json!({"time":time,"slot":p[1],"health":p[0]}),
 +        "HLTV" if len==2&&p[1]&0x80!=0=>json!({"time":time,"slot":p[0],"health":p[1]&0x7f,"value":p[1]}),
@@ -9596,50 +9672,52 @@ index 882d68a..78862ca 100644
 @@ -16,0 +17 @@ mod renderer;
 +mod replay_outline;
 diff --git a/crates/gs-render/src/renderer.rs b/crates/gs-render/src/renderer.rs
-index de4c4b4..2fe4a81 100644
+index de4c4b4..b15e9cb 100644
 --- a/crates/gs-render/src/renderer.rs
 +++ b/crates/gs-render/src/renderer.rs
-@@ -32,0 +33,5 @@ pub struct Scene {
+@@ -32,0 +33,7 @@ pub struct Scene {
 +    /// Offline replay: mesh index, team/focus, recorded lost-HP fraction, and
 +    /// the player's body mesh index (shared height bounds for held weapon).
 +    pub replay_xray: Vec<(usize,[f32;4],f32,usize)>,
++    /// Offline replay: thin silhouette contours without illuminated fill.
++    pub replay_outline_only: bool,
 +    /// Offline replay only: reconstructed smoke puff center and effective radius.
 +    pub replay_smoke: Vec<[f32;4]>,
-@@ -404 +409 @@ fn world_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader:
+@@ -404 +411 @@ fn world_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader:
 -        sky: pipeline("sky", "vs_main", "fs_sky", None, true, flat),
 +        sky: pipeline("sky", "vs_sky", "fs_sky", None, true, flat),
-@@ -475,0 +481,3 @@ struct WorldGpu {
+@@ -475,0 +483,3 @@ struct WorldGpu {
 +    original_materials: HashMap<usize, Material>,
 +    original_sky: Option<wgpu::Texture>,
 +    upload_gamma: GammaTables,
-@@ -476,0 +485,5 @@ struct WorldGpu {
+@@ -476,0 +487,5 @@ struct WorldGpu {
 +    world_faces: Vec<(usize, Batch)>,
 +    world_indices: Vec<u32>,
 +    visible_indices: wgpu::Buffer,
 +    visible_batches: Option<Vec<Batch>>,
 +    visible_leaf: Option<usize>,
-@@ -682,0 +696 @@ pub struct Renderer {
+@@ -682,0 +698 @@ pub struct Renderer {
 +    replay_outline: Option<crate::replay_outline::ReplayOutline>,
-@@ -862,0 +877 @@ impl Renderer {
+@@ -862,0 +879 @@ impl Renderer {
 +            replay_outline:None,
-@@ -1131 +1146 @@ impl Renderer {
+@@ -1131 +1148 @@ impl Renderer {
 -        let start = std::time::Instant::now();
 +        let start = web_time::Instant::now();
-@@ -1154 +1169 @@ impl Renderer {
+@@ -1154 +1171 @@ impl Renderer {
 -        let start = std::time::Instant::now();
 +        let start = web_time::Instant::now();
-@@ -1219,0 +1235,4 @@ impl Renderer {
+@@ -1219,0 +1237,4 @@ impl Renderer {
 +        let visible_indices = device.create_buffer(&wgpu::BufferDescriptor {
 +            label: Some("PVS world indices"), size: (mesh.indices.len() as u64 * 4).max(4),
 +            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
 +        });
-@@ -1229,0 +1249 @@ impl Renderer {
+@@ -1229,0 +1251 @@ impl Renderer {
 +            original_materials: HashMap::new(), original_sky: None, upload_gamma:self.gamma.clone(),
-@@ -1230,0 +1251,3 @@ impl Renderer {
+@@ -1230,0 +1253,3 @@ impl Renderer {
 +            world_faces: mesh.world_faces,
 +            world_indices: mesh.indices,
 +            visible_indices, visible_batches: None, visible_leaf: None,
-@@ -1241,0 +1265,10 @@ impl Renderer {
+@@ -1241,0 +1267,10 @@ impl Renderer {
 +        self.replace_world_texture_inner(index, image, false);
 +    }
 +
@@ -9650,18 +9728,18 @@ index de4c4b4..2fe4a81 100644
 +    }
 +
 +    fn replace_world_texture_inner(&mut self,index:usize,image:&RgbaImage,reversible:bool)->bool {
-@@ -1243 +1276 @@ impl Renderer {
+@@ -1243 +1278 @@ impl Renderer {
 -        if w == 0 || h == 0 || image.pixels.len() != w * h * 4 {
 +        if w == 0 || h == 0 || image.width>self.device.limits().max_texture_dimension_2d || image.height>self.device.limits().max_texture_dimension_2d || w.checked_mul(h).and_then(|n|n.checked_mul(4))!=Some(image.pixels.len()) || self.world.as_ref().is_none_or(|world|index>=world.materials.len()) {
-@@ -1245 +1278 @@ impl Renderer {
+@@ -1245 +1280 @@ impl Renderer {
 -            return;
 +            return false;
-@@ -1246,0 +1280 @@ impl Renderer {
+@@ -1246,0 +1282 @@ impl Renderer {
 +        let gamma=if reversible {self.world.as_ref().map_or(&self.gamma,|w|&w.upload_gamma)}else{&self.gamma};
-@@ -1253 +1287 @@ impl Renderer {
+@@ -1253 +1289 @@ impl Renderer {
 -                let [r, g, b] = self.gamma.palette_color([p[0], p[1], p[2]], !masked);
 +                let [r, g, b] = gamma.palette_color([p[0], p[1], p[2]], !masked);
-@@ -1261,2 +1295,21 @@ impl Renderer {
+@@ -1261,2 +1297,21 @@ impl Renderer {
 -        if let Some(slot) = self.world.as_mut().and_then(|world| world.materials.get_mut(index)) {
 -            *slot = material;
 +        if let Some(world) = self.world.as_mut() {
@@ -9685,7 +9763,7 @@ index de4c4b4..2fe4a81 100644
 +                let frame_group=self.world_frame_group(&world.lightmap_texture,&sky);
 +                if let Some(world)=self.world.as_mut(){world.sky=sky;world.frame_group=frame_group;}
 +            }
-@@ -1265,0 +1319,16 @@ impl Renderer {
+@@ -1265,0 +1321,16 @@ impl Renderer {
 +    pub fn replace_sky_reversible(&mut self,faces:&[RgbaImage;6])->bool {
 +        let Some(world)=self.world.as_ref() else{return false;};
 +        let old_gamma=std::mem::replace(&mut self.gamma,world.upload_gamma.clone());
@@ -9702,13 +9780,13 @@ index de4c4b4..2fe4a81 100644
 +        }else{false}
 +    }
 +
-@@ -1326,0 +1396,5 @@ impl Renderer {
+@@ -1326,0 +1398,5 @@ impl Renderer {
 +    /// Rebuild the recorded decal state after a replay seek; unlike the client
 +    /// round reset, this clears permanent geometry too before restoring it.
 +    pub fn clear_replay_decals(&mut self) {self.decals.clear();}
 +    pub fn decal_polygon_count(&self)->usize {self.decals.polygons().count()}
 +
-@@ -1602,0 +1677,12 @@ impl Renderer {
+@@ -1602,0 +1679,12 @@ impl Renderer {
 +        if let Some(world) = self.world.as_mut() {
 +            let leaf = world.spatial.point_leaf(view.origin.to_array());
 +            if world.visible_leaf != Some(leaf) {
@@ -9721,23 +9799,23 @@ index de4c4b4..2fe4a81 100644
 +                });
 +            }
 +        }
-@@ -1635 +1721 @@ impl Renderer {
+@@ -1635 +1723 @@ impl Renderer {
 -                params: [view.time as f32, 0.0, view.zfar, 0.0],
 +                params: [view.time as f32, view.shadow_lift.clamp(0.0, 1.0), view.zfar, 0.0],
-@@ -1642 +1728 @@ impl Renderer {
+@@ -1642 +1730 @@ impl Renderer {
 -        let mut upload = Upload { belt: &mut self.belt, encoder: &mut encoder };
 +        let mut upload = Upload { queue: &self.queue, belt: &mut self.belt, encoder: &mut encoder };
-@@ -1668,0 +1755,4 @@ impl Renderer {
+@@ -1668,0 +1757,4 @@ impl Renderer {
 +        // Only calculate smooth normal lighting for models large enough in
 +        // the viewport to benefit. Leave distant players as the old glow.
 +        let vp=camera::view_projection(view,proj.0,proj.1);
 +        let xray_detail_depth=36.*Vec3::new(vp.x_axis.y,vp.y_axis.y,vp.z_axis.y).length()/0.035;
-@@ -1677 +1767,3 @@ impl Renderer {
+@@ -1677 +1769,3 @@ impl Renderer {
 -                crate::studio::build_draw(&m.source, d, &self.gamma, &chrome, &mut geo, &mut meshes, &mut self.draw_scratch);
-+                let detail=scene.replay_xray.iter().any(|(slot,_,_,_)|*slot==i)
++                let detail=!scene.replay_outline_only&&scene.replay_xray.iter().any(|(slot,_,_,_)|*slot==i)
 +                    && forward.dot(Vec3::from(d.origin)-view.origin)<xray_detail_depth;
 +                crate::studio::build_draw(&m.source, d, &self.gamma, &chrome, &mut geo, &mut meshes, &mut self.draw_scratch,detail);
-@@ -1703,0 +1796,37 @@ impl Renderer {
+@@ -1703,0 +1798,37 @@ impl Renderer {
 +        // Reuse the already skinned triangles with smooth posed normal lighting.
 +        // Alpha carries the optional aim focus. Far-to-near keeps overlapping silhouettes stable.
 +        let mut xray=scene.replay_xray.clone();
@@ -9775,13 +9853,13 @@ index de4c4b4..2fe4a81 100644
 +        }
 +        let xray_range=append_range(&mut geo.vertices,&xray_vertices);
 +        let draw_outline=rect.is_none()&&!xray_range.is_empty();
-@@ -1728 +1857 @@ impl Renderer {
+@@ -1728 +1859 @@ impl Renderer {
 -        let mut upload = Upload { belt: &mut self.belt, encoder: &mut encoder };
 +        let mut upload = Upload { queue: &self.queue, belt: &mut self.belt, encoder: &mut encoder };
-@@ -1762 +1891 @@ impl Renderer {
+@@ -1762 +1893 @@ impl Renderer {
 -            let mut upload = Upload { belt: &mut self.belt, encoder: &mut encoder };
 +            let mut upload = Upload { queue: &self.queue, belt: &mut self.belt, encoder: &mut encoder };
-@@ -1764,0 +1894,7 @@ impl Renderer {
+@@ -1764,0 +1896,7 @@ impl Renderer {
 +        let replay_mask_active=draw_outline&&!backdrop&&!layered;
 +        if replay_mask_active&&self.replay_outline.as_ref().is_none_or(|o|!o.matches(size,self.samples)) {
 +            self.replay_outline=Some(crate::replay_outline::ReplayOutline::new(&self.device,size,self.samples,self.color_format,&self.frame_buffer));
@@ -9789,13 +9867,13 @@ index de4c4b4..2fe4a81 100644
 +        if replay_mask_active {
 +            if let Some(outline)=&self.replay_outline { outline.set_smoke(&self.queue,view.origin.to_array(),&scene.replay_smoke); }
 +        }
-@@ -1790 +1926 @@ impl Renderer {
+@@ -1790 +1928 @@ impl Renderer {
 -            self.draw_view(&mut encoder, &mut pass, &cx, Pipes { world: &light.world, studio: &light.studio }, Some(&into));
 +            self.draw_view(&mut encoder, &mut pass, &cx, Pipes { world: &light.world, studio: &light.studio }, Some(&into), None);
-@@ -1810 +1946 @@ impl Renderer {
+@@ -1810 +1948 @@ impl Renderer {
 -                            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
 +                            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: if draw_outline{wgpu::StoreOp::Store}else{wgpu::StoreOp::Discard} }),
-@@ -1820 +1956,7 @@ impl Renderer {
+@@ -1820 +1958,7 @@ impl Renderer {
 -                self.draw_view(&mut encoder, &mut pass, &cx, Pipes { world: &self.pipelines, studio: &self.studio.pipelines }, None);
 +                let replay_mask=if replay_mask_active {
 +                    self.replay_outline.as_ref().zip(self.studio.vertices.as_ref()).map(|(outline,vertices)| ReplayMaskPass {
@@ -9804,26 +9882,26 @@ index de4c4b4..2fe4a81 100644
 +                    })
 +                }else{None};
 +                self.draw_view(&mut encoder, &mut pass, &cx, Pipes { world: &self.pipelines, studio: &self.studio.pipelines }, None, replay_mask.as_ref());
-@@ -1882,0 +2025,6 @@ impl Renderer {
+@@ -1882,0 +2027,6 @@ impl Renderer {
 +        if replay_mask_active {
 +            if let (Some(outline),Some(vertices))=(&self.replay_outline,&self.studio.vertices){
 +                outline.draw_visible(&mut encoder,&depth,vertices,xray_range);
-+                outline.composite(&mut encoder,target);
++                outline.composite(&mut encoder,target,scene.replay_outline_only);
 +            }
 +        }
-@@ -1897 +2045 @@ impl Renderer {
+@@ -1897 +2047 @@ impl Renderer {
 -        let mut upload = Upload { belt: &mut self.belt, encoder };
 +        let mut upload = Upload { queue: &self.queue, belt: &mut self.belt, encoder };
-@@ -1924 +2072 @@ impl Renderer {
+@@ -1924 +2074 @@ impl Renderer {
 -    fn draw_view(&self, encoder: &mut wgpu::CommandEncoder, pass: &mut Option<wgpu::RenderPass<'static>>, cx: &ViewDraw, pipes: Pipes, light: Option<&LightPass>) {
 +    fn draw_view(&self, encoder: &mut wgpu::CommandEncoder, pass: &mut Option<wgpu::RenderPass<'static>>, cx: &ViewDraw, pipes: Pipes, light: Option<&LightPass>, replay_mask: Option<&ReplayMaskPass>) {
-@@ -1969,2 +2117,3 @@ impl Renderer {
+@@ -1969,2 +2119,3 @@ impl Renderer {
 -            pass.set_index_buffer(world.indices.slice(..), wgpu::IndexFormat::Uint32);
 -            for batch in &world.models[0] {
 +            let (indices,batches) = world.visible_batches.as_ref().map_or((&world.indices,&world.models[0]), |b| (&world.visible_indices,b));
 +            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
 +            for batch in batches {
-@@ -1987,0 +2137,22 @@ impl Renderer {
+@@ -1987,0 +2139,22 @@ impl Renderer {
 +        }
 +        // Capture the occluded mesh only against map geometry. If we wait
 +        // until after the studio passes, back-facing/overlapping parts of a
@@ -9846,7 +9924,7 @@ index de4c4b4..2fe4a81 100644
 +        }
 +        {
 +            let pass=pass!();
-@@ -2188,0 +2360,9 @@ struct LightPass<'a> {
+@@ -2188,0 +2362,9 @@ struct LightPass<'a> {
 +struct ReplayMaskPass<'a> {
 +    outline: &'a crate::replay_outline::ReplayOutline,
 +    vertices: &'a wgpu::Buffer,
@@ -9856,13 +9934,13 @@ index de4c4b4..2fe4a81 100644
 +    resolve: Option<&'a wgpu::TextureView>,
 +}
 +
-@@ -2260,0 +2441,3 @@ pub(crate) struct Upload<'a> {
+@@ -2260,0 +2443,3 @@ pub(crate) struct Upload<'a> {
 +    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 +    pub(crate) queue: &'a wgpu::Queue,
 +    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-@@ -2261,0 +2445 @@ pub(crate) struct Upload<'a> {
+@@ -2261,0 +2447 @@ pub(crate) struct Upload<'a> {
 +    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-@@ -2267,0 +2452,8 @@ impl Upload<'_> {
+@@ -2267,0 +2454,8 @@ impl Upload<'_> {
 +        // Browser WebGPU can reject overlapping mapped staging-belt ranges on reuse.
 +        // Queue writes are issued before the frame submit, so the single-view replay
 +        // keeps the same ordered updates without a mapped staging buffer.
@@ -9873,10 +9951,10 @@ index de4c4b4..2fe4a81 100644
 +        #[cfg(not(target_arch = "wasm32"))]
 diff --git a/crates/gs-render/src/replay_outline.rs b/crates/gs-render/src/replay_outline.rs
 new file mode 100644
-index 0000000..e90e4c9
+index 0000000..340584d
 --- /dev/null
 +++ b/crates/gs-render/src/replay_outline.rs
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,273 @@
 +//! Offline replay-only outline compositing. Capture *world/brush* occlusion
 +//! before submitting any players, so a model cannot occlude its own triangles.
 +//! Include reconstructed smoke occlusion, then suppress unobscured player pixels.
@@ -10043,6 +10121,29 @@ index 0000000..e90e4c9
 + let rgb=(rim_tint*inner_stroke+base_rgb*(1.-inner_stroke))/alpha;
 + return vec4<f32>(clamp(rgb,vec3<f32>(0.),vec3<f32>(1.)),alpha);
 +}
++// Low-cost contour-only mode: four cardinal neighbors, rather than the
++// illuminated interior and 5x5 halo. Keep the existing depth/smoke mask
++// and contrasting dark outer edge, without painting visible model pixels.
++@fragment fn fs_outline(@builtin(position) frag:vec4<f32>)->@location(0) vec4<f32>{
++ let dims=vec2<i32>(textureDimensions(mask));let px=clamp(vec2<i32>(frag.xy),vec2<i32>(0),dims-1);
++ if textureLoad(visible,px,0).a>0.001{return vec4<f32>(0.);}
++ let center=hidden_at(px);
++ var inner=center.a;var best=center;
++ let offsets=array<vec2<i32>,4>(vec2<i32>(1,0),vec2<i32>(-1,0),vec2<i32>(0,1),vec2<i32>(0,-1));
++ for(var i=0u;i<4u;i++){
++  let sample=hidden_at(clamp(px+offsets[i],vec2<i32>(0),dims-1));
++  inner=min(inner,sample.a);
++  if sample.a>best.a{best=sample;}
++ }
++ let rim=clamp(center.a-inner,0.,1.)*0.92;
++ let outer=clamp(best.a-center.a,0.,1.)*0.78;
++ let alpha=rim+outer*(1.-rim);
++ if alpha<=0.001{return vec4<f32>(0.);}
++ let tint=team_tint(center,focus(center));
++ let outline=mix(vec3<f32>(0.045,0.055,0.07),team_tint(best,focus(best)),0.12);
++ let color=(mix(tint,vec3<f32>(1.),0.22)*rim+outline*outer*(1.-rim))/alpha;
++ return vec4<f32>(color,alpha);
++}
 +"#;
 +pub(crate) struct ReplayOutline {
 +    size:(u32,u32),samples:u32,mask:wgpu::TextureView,msaa:Option<wgpu::TextureView>,
@@ -10051,6 +10152,7 @@ index 0000000..e90e4c9
 +    visible_pipeline:wgpu::RenderPipeline,visible_group:wgpu::BindGroup,
 +    smoke_pipeline:wgpu::RenderPipeline,smoke_group:wgpu::BindGroup,smoke_buffer:wgpu::Buffer,
 +    composite:wgpu::RenderPipeline,composite_group:wgpu::BindGroup,
++    contour:wgpu::RenderPipeline,contour_group:wgpu::BindGroup,
 +}
 +impl ReplayOutline {
 +    pub(crate) fn new(device:&wgpu::Device,size:(u32,u32),samples:u32,format:wgpu::TextureFormat,frame:&wgpu::Buffer)->Self{
@@ -10079,12 +10181,16 @@ index 0000000..e90e4c9
 +        let visible_group=group(&visible_pipeline,true);
 +        let smoke_group=group(&smoke_pipeline,true);
 +        let shader=device.create_shader_module(wgpu::ShaderModuleDescriptor{label:Some("replay outline edge"),source:wgpu::ShaderSource::Wgsl(OUTLINE.into())});
-+        let composite=device.create_render_pipeline(&wgpu::RenderPipelineDescriptor{label:Some("replay contour composition"),layout:None,vertex:wgpu::VertexState{module:&shader,entry_point:Some("vs"),compilation_options:Default::default(),buffers:&[]},primitive:Default::default(),depth_stencil:None,multisample:Default::default(),fragment:Some(wgpu::FragmentState{module:&shader,entry_point:Some("fs"),compilation_options:Default::default(),targets:&[Some(wgpu::ColorTargetState{format,blend:Some(wgpu::BlendState::ALPHA_BLENDING),write_mask:wgpu::ColorWrites::ALL})]}),multiview_mask:None,cache:None});
-+        let composite_group=device.create_bind_group(&wgpu::BindGroupDescriptor{label:Some("replay outline textures"),layout:&composite.get_bind_group_layout(0),entries:&[
++        let composite_pipeline=|entry|device.create_render_pipeline(&wgpu::RenderPipelineDescriptor{label:Some("replay contour composition"),layout:None,vertex:wgpu::VertexState{module:&shader,entry_point:Some("vs"),compilation_options:Default::default(),buffers:&[]},primitive:Default::default(),depth_stencil:None,multisample:Default::default(),fragment:Some(wgpu::FragmentState{module:&shader,entry_point:Some(entry),compilation_options:Default::default(),targets:&[Some(wgpu::ColorTargetState{format,blend:Some(wgpu::BlendState::ALPHA_BLENDING),write_mask:wgpu::ColorWrites::ALL})]}),multiview_mask:None,cache:None});
++        let textures=|p:&wgpu::RenderPipeline|device.create_bind_group(&wgpu::BindGroupDescriptor{label:Some("replay outline textures"),layout:&p.get_bind_group_layout(0),entries:&[
 +            wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&mask)},
 +            wgpu::BindGroupEntry{binding:1,resource:wgpu::BindingResource::TextureView(&visible)},
 +        ]});
-+        Self{size,samples,mask,msaa,visible,visible_msaa,mask_pipeline,mask_group,visible_pipeline,visible_group,smoke_pipeline,smoke_group,smoke_buffer,composite,composite_group}
++        let composite=composite_pipeline("fs");
++        let contour=composite_pipeline("fs_outline");
++        let composite_group=textures(&composite);
++        let contour_group=textures(&contour);
++        Self{size,samples,mask,msaa,visible,visible_msaa,mask_pipeline,mask_group,visible_pipeline,visible_group,smoke_pipeline,smoke_group,smoke_buffer,composite,composite_group,contour,contour_group}
 +    }
 +    pub(crate) fn matches(&self,size:(u32,u32),samples:u32)->bool {self.size==size&&self.samples==samples}
 +    pub(crate) fn set_smoke(&self,queue:&wgpu::Queue,eye:[f32;3],puffs:&[[f32;4]]){
@@ -10116,9 +10222,10 @@ index 0000000..e90e4c9
 +            timestamp_writes:None,occlusion_query_set:None,multiview_mask:None});
 +        pass.set_pipeline(pipeline);pass.set_bind_group(0,group,&[]);pass.set_vertex_buffer(0,vertices.slice(..));pass.draw(range,0..1);
 +    }
-+    pub(crate) fn composite(&self,encoder:&mut wgpu::CommandEncoder,target:&wgpu::TextureView){
++    pub(crate) fn composite(&self,encoder:&mut wgpu::CommandEncoder,target:&wgpu::TextureView,outline_only:bool){
 +        let mut pass=encoder.begin_render_pass(&wgpu::RenderPassDescriptor{label:Some("composite world-hidden player outlines"),color_attachments:&[Some(wgpu::RenderPassColorAttachment{view:target,depth_slice:None,resolve_target:None,ops:wgpu::Operations{load:wgpu::LoadOp::Load,store:wgpu::StoreOp::Store}})],depth_stencil_attachment:None,timestamp_writes:None,occlusion_query_set:None,multiview_mask:None});
-+        pass.set_pipeline(&self.composite);pass.set_bind_group(0,&self.composite_group,&[]);pass.draw(0..3,0..1);
++        let (pipeline,group)=if outline_only{(&self.contour,&self.contour_group)}else{(&self.composite,&self.composite_group)};
++        pass.set_pipeline(pipeline);pass.set_bind_group(0,group,&[]);pass.draw(0..3,0..1);
 +    }
 +}
 diff --git a/crates/gs-render/src/shaders/world.wgsl b/crates/gs-render/src/shaders/world.wgsl
@@ -11264,10 +11371,10 @@ index 0000000..6d2e995
 +viewport becomes idle, not from a permanent timer. Clean hides the panel.
 diff --git a/web/app.js b/web/app.js
 new file mode 100644
-index 0000000..ea1ff35
+index 0000000..1a9b96b
 --- /dev/null
 +++ b/web/app.js
-@@ -0,0 +1,2682 @@
+@@ -0,0 +1,2701 @@
 +import {renderClipAudio,clipAudioEvents} from "./replay-photo-audio.js";
 +import {sampleCameraPath} from "./replay-photo-keyframes.js";
 +import {createGifCameraTrack} from "./replay-photo-gif.js";
@@ -11501,7 +11608,7 @@ index 0000000..ea1ff35
 +  shortcutNotice(enabled?(playing?"A–B repeat on · Shift+L to stop":"A–B repeat on · Space to play · Shift+L to stop"):"A–B repeat off · Shift+L to enable",3200);
 +}
 +function clearReviewLoop(){reviewLoop.clear();reviewLoopUi.refresh();shortcutNotice("A–B cleared");}
-+let soundEspEnabled=false,soundEspReceipts=[],soundEspIndex=null;
++let soundEspMode="off",soundEspReceipts=[],soundEspIndex=null;
 +let radarRoundStarts=[],lastVisibleRadar="auto",soundRadar=new SoundRadarIndex(),radarFovIndex=new RadarFovIndex();
 +const chatHistory=createChatHistory($("chatHistory"),$("chatHistoryToggle"),{
 +  formatTime:t=>preciseClock(t-(meta?.start??0)),bounds:()=>meta,
@@ -11543,7 +11650,7 @@ index 0000000..ea1ff35
 +});
 +const assetRoot =
 +  "https://raw.githubusercontent.com/hlds-run/goldsrc-builds/web-assets-v1/stock-assets/v1/";
-+let keySlots=new Map(), currentRows=[], scoreboardAllRows=[], scoreboardHeld=false, scoreboardPinned=false, scoreboardSignature="", scoreboardTab="match", scoreboardState=null, xrayEnabled=false, grenadeTrailsEnabled=true, playerTrailEnabled=false;
++let keySlots=new Map(), currentRows=[], scoreboardAllRows=[], scoreboardHeld=false, scoreboardPinned=false, scoreboardSignature="", scoreboardTab="match", scoreboardState=null, xrayMode="off", grenadeTrailsEnabled=true, playerTrailEnabled=false;
 +let exampleFetch=null, examplePlan=null, exampleSky=null;
 +let director=new DirectorTimeline(),directorEnabled=false,directorRate=false,directorView=null,lastDirectorScale=1,manualChase=false,directorTouched=false;
 +const playerActions=createPlayerActions(),povAnalysis=createPovAnalysis(),demoMetadata=createDemoMetadata();
@@ -12127,7 +12234,7 @@ index 0000000..ea1ff35
 +  renderDirty = false;
 +  try {
 +    const beforeSubmit=mainStart!==null?performance.now():null;
-+    const renderFrame={ ...snapshot, players:planting.players, pov:planting.pov, effects:nvgLight?[nvgLight,...(snapshot.effects||[])]:snapshot.effects, matchMapCrc, replayXray:xrayEnabled&&hudMode!=="clean",replayXrayAim:xrayAim,replayXrayDamage:xrayDamagePulses(hudState,planting.players,snapshot.time,radarFrameOptions.roundCutoff),replayGazeBeams:replayGazeBeams&&hudMode!=="clean",replayGazeTeams:trailTeams,replayBob,replayFlash,replayPunch,replayEstimatedDecals,replayViewportZoom:viewportZoom.factor(),replayFirstPersonFov:customFirstPersonFov,replayMdlHitboxes:!!reviewGeometry.hitboxes&&hudMode!=="clean",replayHistoricalPoses:(!!reviewGeometry.history||trailActive)&&hudMode!=="clean"&&poseHistory?.slot===chosen.slot,poseHistory,poseRoundCutoff:radarFrameOptions.roundCutoff,directorCamera:freePose||recordedDirector };
++    const renderFrame={ ...snapshot, players:planting.players, pov:planting.pov, effects:nvgLight?[nvgLight,...(snapshot.effects||[])]:snapshot.effects, matchMapCrc, replayXray:xrayMode!=="off"&&hudMode!=="clean",replayXrayMode:hudMode==="clean"?"off":xrayMode,replayXrayAim:xrayAim,replayXrayDamage:xrayDamagePulses(hudState,planting.players,snapshot.time,radarFrameOptions.roundCutoff),replayGazeBeams:replayGazeBeams&&hudMode!=="clean",replayGazeTeams:trailTeams,replayBob,replayFlash,replayPunch,replayEstimatedDecals,replayViewportZoom:viewportZoom.factor(),replayFirstPersonFov:customFirstPersonFov,replayMdlHitboxes:!!reviewGeometry.hitboxes&&hudMode!=="clean",replayHistoricalPoses:(!!reviewGeometry.history||trailActive)&&hudMode!=="clean"&&poseHistory?.slot===chosen.slot,poseHistory,poseRoundCutoff:radarFrameOptions.roundCutoff,directorCamera:freePose||recordedDirector };
 +    const renderSlot=photo?.firstPerson?photo.slot:chosen.pov?slot:chosen.slot;
 +    let result;
 +    if(photo){
@@ -12177,8 +12284,8 @@ index 0000000..ea1ff35
 +        drawGrenadeTrails(underlay,camera,trailTeams,grenadeTrailsEnabled);
 +        drawReviewGeometry(underlay,camera,{...reviewGeometry,trail:trailActive,slot:chosen.slot,team:hudState.teams[chosen.slot]});
 +        measurement?.draw(camera);
-+        drawXray(underlay,camera,snapshot.players||[],xrayEnabled&&xrayNamesEnabled,safeArea,xrayAimFocusEnabled(chosen,third,hudMode==="clean"));
-+        if(soundEspEnabled&&!third&&camera?.firstPersonPlayer>0&&chosen.solid!==0&&chosen.health!==0)drawSoundEsp(underlay,camera,soundEspIndex?.at(snapshot.time,radarFrameOptions.roundCutoff)||[],safeArea);
++        drawXray(underlay,camera,snapshot.players||[],xrayMode!=="off"&&xrayNamesEnabled,safeArea,xrayAimFocusEnabled(chosen,third,hudMode==="clean"));
++        if(soundEspMode!=="off"&&!third&&camera?.firstPersonPlayer>0&&chosen.solid!==0&&chosen.health!==0)drawSoundEsp(underlay,camera,soundEspIndex?.at(snapshot.time,radarFrameOptions.roundCutoff,soundEspMode)||[],safeArea);
 +        if(!third)drawActionProgress(underlay,actionProgress);
 +        if(hltvRecoilEstimateEnabled&&!replayPunch&&meta?.hltv&&!third&&chosen.solid!==0&&chosen.health!==0)drawHltvRecoilEstimate(underlay,camera,snapshot.hltvRecoilEstimate?.estimate);
 +        if(aimHistoryEnabled&&!third&&chosen.solid!==0&&chosen.health!==0)drawAimHistory(underlay,snapshot,camera,chosen.slot,aimHistoryMs,!replayPunch);
@@ -12471,7 +12578,7 @@ index 0000000..ea1ff35
 +    // CS-specific interpretations (including the DeathMsg headshot byte) are
 +    // not transferable to other GoldSrc mods. Keep generic playback honest.
 +    if(genericGoldSrc(meta))events=[];
-+    recordedMessages.setMessages(m.displayMessages||[]);fastcupAdr=new FastcupAdrIndex(meta,m.displayMessages||[]);jumpInspector?.setRecordedMessages(m.displayMessages||[]);soundEspReceipts=m.sounds||[];soundEvidence?.setRecording(soundEspReceipts,meta.start);soundEspIndex=soundEspEnabled?new SoundEspIndex(soundEspReceipts):null;soundRadar=new SoundRadarIndex(soundEspReceipts);
++    recordedMessages.setMessages(m.displayMessages||[]);fastcupAdr=new FastcupAdrIndex(meta,m.displayMessages||[]);jumpInspector?.setRecordedMessages(m.displayMessages||[]);soundEspReceipts=m.sounds||[];soundEvidence?.setRecording(soundEspReceipts,meta.start);soundEspIndex=soundEspMode!=="off"?new SoundEspIndex(soundEspReceipts):null;soundRadar=new SoundRadarIndex(soundEspReceipts);
 +    timeline = new HudTimeline(events);radarRoundStarts=radarRoundBoundaries(timeline);radarFovIndex=new RadarFovIndex(events);bombIndex=buildBombTimeline(timeline,m.sounds||[],m.plantEvidence||[]);setReplayHeader(meta,m.events);if(!upgrading)setPlayerReady(true);if(fullscreenActive())fullscreenControlsAwake();
 +    director=new DirectorTimeline(m.directorEvents||[]);
 +    const directorAvailable=!!meta.hltv&&director.available;
@@ -13088,13 +13195,13 @@ index 0000000..ea1ff35
 +        const name = (slot) => roster.get(slot)?.name || "Player " + slot;
 +        el.append(
 +          part(
-+            e.killer ? e.killerName || name(e.killer) : "World",
++            e.killer ? (e.killerName || name(e.killer))+(Number.isInteger(e.assistant)&&e.assistant>0?" + "+(e.assistantName||name(e.assistant)):"") : "World",
 +            teams[e.killer],
 +          ),
 +        );
 +        const weapon = document.createElement("span");
 +        weapon.className = "death-weapon";
-+        appendKillWeapon(weapon, e.weapon, e.headshot);
++        appendKillWeapon(weapon, e.weapon, e.headshot,e.killRarity);
 +        el.append(weapon);
 +        el.append(part(e.victimName || name(e.victim), teams[e.victim]));
 +        return el;
@@ -13522,8 +13629,16 @@ index 0000000..ea1ff35
 +$("noSpread").onchange=e=>setNoSpread(e.target.checked);
 +$("hltvRecoilEstimateToggle").onchange=e=>{hltvRecoilEstimateEnabled=e.target.checked;hltvRecoilRetry="";if(hltvRecoilEstimateEnabled){urgentFrame=true;request();}draw();};
 +syncAimReviewControls();
-+function setSoundEsp(enabled){soundEspEnabled=enabled;$("soundEspToggle").checked=enabled;if(enabled&&!soundEspIndex)soundEspIndex=new SoundEspIndex(soundEspReceipts);else if(!enabled)soundEspIndex=null;draw();shortcutToggle("Sound ESP",enabled);}
-+$("soundEspToggle").onchange=e=>setSoundEsp(e.target.checked);
++const soundEspModes=["off","important","all"];
++const modeLabels={off:"Off",outline:"Outline",full:"Full",important:"Important",all:"All"};
++function setSoundEsp(mode,notify=true){
++  soundEspMode=soundEspModes.includes(mode)?mode:"off";
++  $("soundEspMode").value=soundEspMode;
++  if(soundEspMode!=="off"&&!soundEspIndex)soundEspIndex=new SoundEspIndex(soundEspReceipts);else if(soundEspMode==="off")soundEspIndex=null;
++  if(notify){draw();shortcutNotice("Sound ESP · "+modeLabels[soundEspMode]);}
++}
++$("soundEspMode").onchange=e=>setSoundEsp(e.target.value);
++function cycleSoundEsp(){setSoundEsp(soundEspModes[(soundEspModes.indexOf(soundEspMode)+1)%soundEspModes.length]);}
 +$("gazeBeams").onchange=(e)=>{replayGazeBeams=e.target.checked;draw();};
 +$("weaponBob").onchange=(e)=>{replayBob=e.target.value==="on";draw();};
 +$("bulletMarks").onchange=(e)=>{replayEstimatedDecals=e.target.value==="estimated";draw();};
@@ -13697,9 +13812,19 @@ index 0000000..ea1ff35
 +  if(!el.hidden){scoreboardSignature="";updateScoreboard();}
 +}
 +if($("scoreboardToggle"))$("scoreboardToggle").onclick=()=>{scoreboardPinned=!scoreboardPinned;showScoreboard();};
-+if($("xrayToggle"))$("xrayToggle").onclick=()=>{xrayEnabled=!xrayEnabled;$("xrayToggle").setAttribute("aria-pressed",String(xrayEnabled));draw();};
++const xrayModes=["off","outline","full"];
++function setXray(mode){
++  xrayMode=xrayModes.includes(mode)?mode:"off";
++  const toggle=$("xrayToggle"),select=$("xrayMode");
++  toggle.dataset.mode=xrayMode;
++  toggle.setAttribute("aria-pressed",String(xrayMode!=="off"));
++  setControl(toggle,"xray","X-ray · "+modeLabels[xrayMode],"X");
++  if(select)select.value=xrayMode;
++  draw();shortcutNotice("X-ray · "+modeLabels[xrayMode]);
++}
++if($("xrayToggle"))$("xrayToggle").onclick=()=>setXray(xrayModes[(xrayModes.indexOf(xrayMode)+1)%xrayModes.length]);
 +const shortcuts=[
-+ ["Shift+P","Enter / exit Photo Mode"],["Space","Play / pause"],["← / →","Seek ±5 seconds"],["J / L","Seek ±15 seconds"],["Shift+I / Shift+O","Set repeat A / B"],["Shift+L","Toggle A–B repeat"],[", / .","Step at selected speed (1× exact; hold to scrub)"],["Q / E","Slower / faster"],["[ / ]","Previous / next round"],["R","Restart current round"],["N / Shift+N","Next / previous kill"],["End","End of recording"],["1–0","Choose player"],["↑ / ↓","Adjacent available player"],["C","Cycle first-person → chase → free camera"],["O","Free spectator camera"],["W A S D / Q E / Shift","Free camera: fly, descend / ascend, boost"],["Drag","Free camera: look around"],["Wheel / pinch","Observer zoom in 3D"],["Double-click","Reset 3D observer zoom"],["A","Toggle Auto Director (D also works outside free camera)"],["V","3D / 2D"],["F","Fullscreen"],["Right click / Shift+F10","Fullscreen replay actions"],["Touch and hold","Fullscreen replay actions on touch screens"],["Tab","Match scoreboard"],["Y","Recorded chat history"],["X","Player outlines"],["G","Grenade trails"],["Z","Sound ESP"],["B","Radar"],["H","HUD panels"],["P","Player key labels"],["K","Observed player actions"],["I","POV analysis"],["M","Sound"],["?","Keyboard shortcuts"],["Esc","Close panel / immersive view / auto follow"]
++ ["Shift+P","Enter / exit Photo Mode"],["Space","Play / pause"],["← / →","Seek ±5 seconds"],["J / L","Seek ±15 seconds"],["Shift+I / Shift+O","Set repeat A / B"],["Shift+L","Toggle A–B repeat"],[", / .","Step at selected speed (1× exact; hold to scrub)"],["Q / E","Slower / faster"],["[ / ]","Previous / next round"],["R","Restart current round"],["N / Shift+N","Next / previous kill"],["End","End of recording"],["1–0","Choose player"],["↑ / ↓","Adjacent available player"],["C","Cycle first-person → chase → free camera"],["O","Free spectator camera"],["W A S D / Q E / Shift","Free camera: fly, descend / ascend, boost"],["Drag","Free camera: look around"],["Wheel / pinch","Observer zoom in 3D"],["Double-click","Reset 3D observer zoom"],["A","Toggle Auto Director (D also works outside free camera)"],["V","3D / 2D"],["F","Fullscreen"],["Right click / Shift+F10","Fullscreen replay actions"],["Touch and hold","Fullscreen replay actions on touch screens"],["Tab","Match scoreboard"],["Y","Recorded chat history"],["X","Cycle X-ray · Off / Outline / Full"],["G","Grenade trails"],["Z","Cycle Sound ESP · Off / Important / All"],["B","Radar"],["H","HUD panels"],["P","Player key labels"],["K","Observed player actions"],["I","POV analysis"],["M","Sound"],["?","Keyboard shortcuts"],["Esc","Close panel / immersive view / auto follow"]
 +];
 +const shortcutLayoutNote=document.createElement("small");shortcutLayoutNote.className="muted";shortcutLayoutNote.textContent="Shortcuts follow physical keys, regardless of keyboard language.";$("shortcutGrid").before(shortcutLayoutNote);
 +$("shortcutGrid").replaceChildren(...shortcuts.map(([key,label])=>{const row=document.createElement("div"),k=document.createElement("kbd"),span=document.createElement("span");k.textContent=key;span.textContent=label;row.append(k,span);return row;}));
@@ -13773,8 +13898,8 @@ index 0000000..ea1ff35
 +  }
 +  if(e.code==="KeyC"&&mode3d){e.preventDefault();if(!e.repeat)cycleCamera();return;}
 +  if(key==="m"){e.preventDefault();$("soundToggle").click();shortcutNotice($("soundToggle").disabled?"Sound unavailable":audio.enabled?"Sound on":"Sound off");return;}
-+  if(key==="x"){e.preventDefault();$("xrayToggle")?.click();shortcutToggle("X-ray",xrayEnabled);return;}
-+  if(e.code==="KeyZ"&&mode3d){e.preventDefault();if(!e.repeat)setSoundEsp(!soundEspEnabled);return;}
++  if(key==="x"){e.preventDefault();if(!e.repeat)$("xrayToggle")?.click();return;}
++  if(e.code==="KeyZ"&&mode3d){e.preventDefault();if(!e.repeat)cycleSoundEsp();return;}
 +  if(key==="g"){e.preventDefault();$("trailsToggle").click();shortcutToggle("Grenade trails",grenadeTrailsEnabled);return;}
 +  if(key==="b"){e.preventDefault();$("radarSize").value=effectiveRadarSize()==="off"?(radarDisplay(lastVisibleRadar,compactRadarLayout.matches).size==="off"?(compactRadarLayout.matches?"small":"auto"):lastVisibleRadar):"off";$("radarSize").dispatchEvent(new Event("change"));shortcutToggle("Radar",effectiveRadarSize()!=="off");return;}
 +  if(key==="i"){e.preventDefault();if(!meta.hltv)shortcutToggle("POV analysis",povAnalysis.toggle());else shortcutNotice("No original HLTV input");return;}
@@ -13828,18 +13953,18 @@ index 0000000..ea1ff35
 +// remember their own values during the session; Clean is strictly visual.
 +// Time, target, 2D/3D, zoom, decoder, audio, and shared layer choices survive.
 +let lastViewingProfile="match";
-+const defaultReviewProfile={aimHistory:false,noRecoil:false,noSpread:false,soundEsp:false,rays:false,estimate:false,hud:"broadcast"};
++const defaultReviewProfile={aimHistory:false,noRecoil:false,noSpread:false,soundEsp:"off",rays:false,estimate:false,hud:"broadcast"};
 +const profileState=new Map([["review",{...defaultReviewProfile}]]);
 +function applyViewingProfile(next,previous){
-+  if(previous!=="clean")profileState.set(previous,{aimHistory:aimHistoryEnabled,noRecoil:!replayPunch,noSpread:replayNoSpread,soundEsp:soundEspEnabled,rays:replayGazeBeams,estimate:hltvRecoilEstimateEnabled,hud:hudMode});
++  if(previous!=="clean")profileState.set(previous,{aimHistory:aimHistoryEnabled,noRecoil:!replayPunch,noSpread:replayNoSpread,soundEsp:soundEspMode,rays:replayGazeBeams,estimate:hltvRecoilEstimateEnabled,hud:hudMode});
 +  if(next!=="clean")lastViewingProfile=next;
 +  const saved=profileState.get(next)||defaultReviewProfile;
 +  const state=next==="clean"?{...defaultReviewProfile,hud:"clean"}:saved;
 +  aimHistoryEnabled=state.aimHistory;replayPunch=!state.noRecoil;replayNoSpread=state.noSpread;
-+  soundEspEnabled=state.soundEsp;replayGazeBeams=state.rays;hltvRecoilEstimateEnabled=state.estimate;
-+  soundEspIndex=soundEspEnabled?new SoundEspIndex(soundEspReceipts):null;
++  setSoundEsp(state.soundEsp,false);replayGazeBeams=state.rays;hltvRecoilEstimateEnabled=state.estimate;
++  soundEspIndex=soundEspMode!=="off"?new SoundEspIndex(soundEspReceipts):null;
 +  $("aimHistoryToggle").checked=aimHistoryEnabled;$("aimHistoryMs").disabled=!aimHistoryEnabled;
-+  $("soundEspToggle").checked=soundEspEnabled;$("gazeBeams").checked=replayGazeBeams;
++  $("gazeBeams").checked=replayGazeBeams;
 +  hudMode=state.hud;$("hudMode").value=hudMode;
 +  aimHistoryRetry="";hltvRecoilRetry="";syncAimReviewControls();applyHudMode();
 +  measurement?.sync();aimTelemetry?.setActive(next==="review");movement?.refreshLayout();jumpInspector?.refresh();jumpRetry=movementRetry=reviewDataRetry="";
@@ -13852,6 +13977,7 @@ index 0000000..ea1ff35
 +    const c=mode3d?$("canvas3d"):canvas,cssWidth=c.clientWidth,width=mode3d?renderSize?.width:c.width,height=mode3d?renderSize?.height:c.height;
 +    return {playing, fpsLimit, demoBytes:demoInputBytes, width,height,scale:cssWidth&&width?width/cssWidth:null,backend:mode3d&&view3d?view3d.backend.toUpperCase()+" · "+view3d.thread+" · "+view3d.samples+"× MSAA":"Canvas 2D · main",adapter:mode3d?view3d?.adapter:null,time:meta?preciseClock(time-meta.start)+" / "+(Number.isFinite(frame?.sampleTime)?frame.sampleTime.toFixed(3)+" s stored":"—"):null,frames:meta?.frames};
 +  });wakeLock=createReplayWakeLock(root);rotationFullscreen=attachRotationFullscreen(root,{active:()=>fullscreenActive()||!!document.fullscreenElement||fullscreenPending,enter:enterRotationFullscreen,exit:exitRotationFullscreen});},
++  onXrayMode:setXray,
 +  onNameLabels:value=>{xrayNamesEnabled=value;draw();},
 +  onPlayerTrail:value=>{playerTrailEnabled=value;reviewDataRetry="";if(meta&&wantsPlayerTrail()){urgentFrame=true;request();}draw();},
 +  onKeyLabels:value=>{$("viewer").classList.toggle("hide-player-keys",!value);},
@@ -14079,7 +14205,7 @@ index 0000000..2aa430c
 +Choose the file locally in Observer settings. File content is never uploaded.
 diff --git a/web/index.html b/web/index.html
 new file mode 100644
-index 0000000..4e8bace
+index 0000000..703a484
 --- /dev/null
 +++ b/web/index.html
 @@ -0,0 +1,451 @@
@@ -14360,7 +14486,7 @@ index 0000000..4e8bace
 +                <label title="Estimated pre-punch marker, supported for AK47 only between uniquely matched consecutive HLTV shots. Requires No Recoil. Does not alter recorded camera or input history; no extrapolation after last shot.">HLTV recoil estimate <input id="hltvRecoilEstimateToggle" type="checkbox" disabled /></label>
 +                <small class="muted" id="hltvRecoilEstimateStatus">Off</small>
 +                <label title="Freeze the visual crosshair gap and opacity at the resting weapon value. The DEM's actual shots and impacts remain unchanged.">No Spread <input id="noSpreadSetting" type="checkbox" /></label>
-+                <label title="Mark recorded spatial sound sources in first-person 3D, including through geometry. Not an audibility simulation. (Z)">Sound ESP <input id="soundEspToggle" type="checkbox" aria-keyshortcuts="Z" /></label>
++                <label title="Recorded spatial sound markers in first-person 3D. Important: movement, weapons and grenades. All: all recorded supported effects. Not an audibility simulation. (Z)">Sound ESP <select id="soundEspMode" aria-keyshortcuts="Z"><option value="off">Off</option><option value="important">Important</option><option value="all">All</option></select></label>
 +                <label title="Observer-only view direction from recorded poses. Requires a checksum-matching map; not gunfire or hit prediction.">View direction rays <input id="gazeBeams" type="checkbox" /></label>
 +                <label>Weapon motion <select id="weaponBob" aria-label="Weapon bob" title="Stable disables reconstructed motion. Recorded POV camera positions remain original."><option value="off" selected>Stable</option><option value="on">Original bob</option></select></label>
 +                <label id="scopeStyleLabel" hidden>Scope <select id="scopeStyle" aria-label="Sniper scope reticle"><option value="vector">Clean HD</option><option value="stock">Original sprite</option></select></label>
@@ -17219,10 +17345,10 @@ index 0000000..1248393
 +}
 diff --git a/web/replay-context-menu.js b/web/replay-context-menu.js
 new file mode 100644
-index 0000000..21d47d6
+index 0000000..60f1f10
 --- /dev/null
 +++ b/web/replay-context-menu.js
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,314 @@
 +// Fullscreen marking menu. All actions delegate to the existing controls or
 +// explicit application callbacks: there is no second replay state.
 +const NS="http://www.w3.org/2000/svg";
@@ -17316,12 +17442,14 @@ index 0000000..21d47d6
 +          ...(actions.nextPlayer?[custom("next-player","Next player",actions.nextPlayer,true,null,"↓")]:[]),
 +          custom("follow-controls","Choose player…",openControls("watch"))];
 +      }
-+      case "layers":return [control("xrayToggle","X-ray silhouettes",{toggle:true,shortcut:"X"}),control("xrayNameToggle","Player names",{toggle:true}),control("trailsToggle","Grenade trails",{toggle:true,shortcut:"G"}),sub("radar","Radar",valueLabel(get("radarSize"))),control("killfeedToggle","Kill feed",{toggle:true}),control("chatMessagesToggle","Chat messages",{toggle:true}),custom("layer-controls","All layer controls…",openControls("layers"))];
++      case "xray":return [...(get("xrayMode")?.options||[])].map(o=>selector("xray-"+o.value,"xrayMode",o));
++      case "sound-esp":return [...(get("soundEspMode")?.options||[])].map(o=>selector("sound-esp-"+o.value,"soundEspMode",o));
++      case "layers":return [sub("xray","X-ray",valueLabel(get("xrayMode"))),sub("sound-esp","Sound ESP",valueLabel(get("soundEspMode"))),control("xrayNameToggle","Player names",{toggle:true}),control("trailsToggle","Grenade trails",{toggle:true,shortcut:"G"}),sub("radar","Radar",valueLabel(get("radarSize"))),control("killfeedToggle","Kill feed",{toggle:true}),control("chatMessagesToggle","Chat messages",{toggle:true}),custom("layer-controls","All layer controls…",openControls("layers"))];
 +      case "radar":return [...(get("radarSize")?.options||[])].map(o=>selector("radar-"+o.value,"radarSize",o));
 +      case "view":return [control("view2","2D overview",{toggle:true}),control("view3","3D map",{toggle:true}),sub("profile","Viewing profile",currentProfile()),sub("layers","Layers"),control("soundToggle",pressed(get("soundToggle"))?"Mute":"Unmute",{shortcut:"M"}),control("scoreboardToggle","Scoreboard",{shortcut:"Tab"}),control("chatHistoryToggle","Recorded chat",{shortcut:"Y"})];
 +      case "profile":return profileControls();
 +      case "review":return [control("profile-review","Review profile",{toggle:true}),sub("loop","A–B repeat"),
-+        control("aimHistoryToggle","Aim history",{toggle:true}),control("soundEspToggle","Sound ESP",{toggle:true,shortcut:"Z"}),
++        control("aimHistoryToggle","Aim history",{toggle:true}),sub("sound-esp","Sound ESP",valueLabel(get("soundEspMode"))),
 +        ...(actions.reviewRows?.()||[]),custom("review-controls","All review tools…",openControls("review"))];
 +      case "loop":return loopControls();
 +      default:return [
@@ -17344,7 +17472,7 @@ index 0000000..21d47d6
 +      {...sub("camera","Camera",cameraLabel()),icon:"camera"},
 +      {...control("next","Next kill",{shortcut:"N"}),icon:"next"},
 +      {...sub("speed","Speed",valueLabel(get("speed"))),icon:"speed"},
-+      {...x,detail:x.enabled?(x.state?"On":"Off"):"3D only",icon:"xray"},
++      {...x,detail:x.enabled?(valueLabel(get("xrayMode"))||(x.state?"On":"Off")):"3D only",icon:"xray"},
 +      {...sub("review","Review"),icon:"review"},
 +      {...control("prev","Prev kill",{shortcut:"Shift+N"}),icon:"prev"},
 +      {...sub("layers","Layers"),icon:"layers"},
@@ -18396,7 +18524,7 @@ index 0000000..e1dd509
 +}
 diff --git a/web/replay-hud.js b/web/replay-hud.js
 new file mode 100644
-index 0000000..67c114e
+index 0000000..b23513f
 --- /dev/null
 +++ b/web/replay-hud.js
 @@ -0,0 +1,937 @@
@@ -19309,7 +19437,7 @@ index 0000000..67c114e
 +  const deaths=timeline.deaths.slice(from,to);
 +  const rows=deaths.map(d=>{
 +    const state=timeline.peek(d.time);
-+    return {kind:"kill",time:d.time,killer:d.killer,killerName:d.killer?d.killerName||"Player "+d.killer:"World",killerTeam:state.teams[d.killer]||"UNKNOWN",victim:d.victim,victimName:d.victimName||"Player "+d.victim,victimTeam:state.teams[d.victim]||"UNKNOWN",weapon:d.weapon,headshot:!!d.headshot};
++    return {kind:"kill",time:d.time,killer:d.killer,killerName:d.killer?d.killerName||"Player "+d.killer:"World",killerTeam:state.teams[d.killer]||"UNKNOWN",victim:d.victim,victimName:d.victimName||"Player "+d.victim,victimTeam:state.teams[d.victim]||"UNKNOWN",weapon:d.weapon,headshot:!!d.headshot,killRarity:d.killRarity,assistant:d.assistant,assistantName:d.assistantName};
 +  });
 +  const actor=(slot,time)=>{
 +    if(!slot)return null;
@@ -20119,10 +20247,10 @@ index 0000000..42b39ed
 +}
 diff --git a/web/replay-layout.js b/web/replay-layout.js
 new file mode 100644
-index 0000000..fe28ef0
+index 0000000..3a48be1
 --- /dev/null
 +++ b/web/replay-layout.js
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,225 @@
 +import {setControl} from "./replay-ui.js";
 +
 +const get=id=>document.getElementById(id);
@@ -20152,7 +20280,7 @@ index 0000000..fe28ef0
 +// A single source of truth for every existing control: move, never clone.
 +// Defaults and playback state stay in app.js, this module owns disclosure,
 +// responsive placement and which profile's quick tools are on screen.
-+export function installReplayLayout({onProfile,onNameLabels,onKeyLabels,onKillfeed,onChoosePlayer,onReviewLoop,onDisplay=()=>{},onPlayerTrail=()=>{},reviewTools={}}){
++export function installReplayLayout({onProfile,onXrayMode,onNameLabels,onKeyLabels,onKillfeed,onChoosePlayer,onReviewLoop,onDisplay=()=>{},onPlayerTrail=()=>{},reviewTools={}}){
 + const viewer=get("viewer"),toolbar=get("replayToolbar"),controls=viewer.querySelector(".controls");
 + const settings=get("observerSettings"),panel=settings.querySelector(".settings-popover"),summary=settings.querySelector("summary");
 + const oldAdvanced=panel.querySelector(".observer-advanced");
@@ -20200,7 +20328,10 @@ index 0000000..fe28ef0
 + row(match,"chatHistoryToggle","Recorded chat");row(match,"shareMoment","Share moment");row(match,"helpToggle","Keyboard shortcuts");
 +
 + const players=group(pageMap.layers,"Players",true);
-+ const xray=checkbox(players,"xrayLayerToggle","X-ray silhouettes",false,()=>get("xrayToggle").click());
++ const xray=element("select",{id:"xrayMode","aria-label":"X-ray mode","aria-keyshortcuts":"X"});
++ for(const [key,title] of [["off","Off"],["outline","Outline"],["full","Full"]])xray.append(new Option(title,key));
++ const xrayLabel=element("label",{},"X-ray");xrayLabel.title="Outline: thin occluded player contours. Full: volumetric silhouettes, glow, damage, grenades and C4.";xrayLabel.append(xray);players.append(xrayLabel);
++ xray.onchange=()=>onXrayMode(xray.value);
 + const names=checkbox(players,"xrayNameToggle","X-ray player names",true,onNameLabels);
 + const keys=checkbox(players,"playerKeysToggle","Roster key labels",true,onKeyLabels);
 + move(players,labelOf("rosterMode"));
@@ -20209,7 +20340,7 @@ index 0000000..fe28ef0
 +
 + const map=group(pageMap.layers,"Map & grenades",true);
 + move(map,labelOf("radarSize"));row(map,"trailsToggle","Grenade trails");
-+ move(map,labelOf("radarSoundRange"));
++ move(map,labelOf("radarSoundRange"),labelOf("soundEspMode"));
 + const hud=group(pageMap.layers,"HUD & messages");
 + checkbox(hud,"killfeedToggle","Kill feed",true,onKillfeed);
 + move(hud,labelOf("chatMessagesToggle"),labelOf("hudMessagesToggle"),labelOf("hudMode"));
@@ -20218,7 +20349,7 @@ index 0000000..fe28ef0
 + hud.querySelector('option[value="clean"]')?.setAttribute("hidden","");
 + const analysis=group(pageMap.review,"Aim & camera");
 + const quickHome=element("div",{id:"reviewQuickHome",class:"review-quick-home"});
-+ const quick=[get("aimReviewControls"),labelOf("aimHistoryToggle"),labelOf("soundEspToggle")];move(quickHome,...quick);analysis.append(quickHome);
++ const quick=[get("aimReviewControls"),labelOf("aimHistoryToggle")];move(quickHome,...quick);analysis.append(quickHome);
 + move(analysis,labelOf("aimHistoryMs"),get("aimHistoryStatus"),labelOf("gazeBeams"),labelOf("povAnalysisToggle"));
 + const loopGroup=group(pageMap.review,"Repeat a segment"); onReviewLoop(loopGroup);
 + const loopShortcut=button("reviewLoopOpen","A–B");loopShortcut.title="Repeat a segment (Shift+I / Shift+O / Shift+L)";loopShortcut.setAttribute("aria-label","Repeat a segment");reviewStrip.append(loopShortcut);
@@ -20316,8 +20447,8 @@ index 0000000..fe28ef0
 + for(const [id,b] of Object.entries(tabMap))b.onclick=()=>{showTab(id);syncOpen();};
 + document.addEventListener("pointerdown",e=>{if(settings.open&&!settings.contains(e.target)&&!layers.contains(e.target)&&!more.contains(e.target)&&!loopShortcut.contains(e.target))close();});
 + settings.addEventListener("toggle",syncOpen);
-+ const synchronizeXray=()=>{xray.checked=get("xrayToggle").getAttribute("aria-pressed")==="true";};
-+ new MutationObserver(synchronizeXray).observe(get("xrayToggle"),{attributes:true,attributeFilter:["aria-pressed"]});
++ const synchronizeXray=()=>{xray.value=get("xrayToggle").dataset.mode||"off";};
++ new MutationObserver(synchronizeXray).observe(get("xrayToggle"),{attributes:true,attributeFilter:["data-mode"]});
 + synchronizeXray();
 + const syncKeys=()=>{keys.checked=!viewer.classList.contains("hide-player-keys");};
 + new MutationObserver(syncKeys).observe(viewer,{attributes:true,attributeFilter:["class"]});syncKeys();
@@ -24401,10 +24532,10 @@ index 0000000..f931651
 +}
 diff --git a/web/replay-sound-esp.js b/web/replay-sound-esp.js
 new file mode 100644
-index 0000000..0abda2f
+index 0000000..2336d01
 --- /dev/null
 +++ b/web/replay-sound-esp.js
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,98 @@
 +// Replay-only sound landmarks. A recorded packet or script event supplies the
 +// location; these markers are not a claim about what the observed player heard.
 +import {isEffectPath,isMovementEffect,isPickupEffect} from './replay-audio.js';
@@ -24413,6 +24544,7 @@ index 0000000..0abda2f
 +const vec=v=>Array.isArray(v)&&v.length===3&&v.every(n=>Number.isFinite(n)&&Math.abs(n)<1e6);
 +const dot=(a,b)=>a.reduce((s,n,i)=>s+n*b[i],0);
 +const labels={step:'Footstep',ladder:'Ladder',jump:'Jump',water:'Water',shot:'Shot',weapon:'Weapon',reload:'Reload',knife:'Knife',grenade:'Grenade',flash:'Flash',smoke:'Smoke',bomb:'C4',explosion:'Explosion',pickup:'Pickup',impact:'Impact',spray:'Spray',door:'Door',button:'Switch',ambient:'Ambient',other:'Sound'};
++const importantCategories=new Set(['step','ladder','jump','water','shot','weapon','reload','knife','grenade','flash','smoke','bomb','explosion']);
 +const colors={step:'#70e2ff',ladder:'#70e2ff',jump:'#70e2ff',water:'#70e2ff',shot:'#ffbf6c',weapon:'#eacb8d',reload:'#eacb8d',knife:'#ffbf6c',grenade:'#f6867a',flash:'#f1f4ff',smoke:'#c4d2d7',bomb:'#ff746d',explosion:'#ff746d',pickup:'#90e6ab',impact:'#e4b7f5',spray:'#d1a2ed',door:'#a8c0ed',button:'#a8c0ed',ambient:'#b8a6e8',other:'#c1d0df'};
 +function classify(path){
 + const [dir,name]=path.slice(6,-4).split('/');
@@ -24446,11 +24578,11 @@ index 0000000..0abda2f
 +function upper(rows,t){let l=0,h=rows.length;while(l<h){const m=(l+h)>>1;if(rows[m].time<=t)l=m+1;else h=m;}return l;}
 +export class SoundEspIndex{
 + constructor(receipts=[]){this.events=receipts.map(soundEspReceipt).filter(Boolean).sort((a,b)=>a.time-b.time);}
-+ at(time,roundCutoff=-Infinity){
-+  if(!Number.isFinite(time))return [];
++ at(time,roundCutoff=-Infinity,mode="all"){
++  if(!Number.isFinite(time)||mode==="off")return [];
 +  const cutoff=Math.max(time-LIFE,Number.isFinite(roundCutoff)?roundCutoff:-Infinity),seen=new Set(),out=[];
 +  for(let i=upper(this.events,time)-1,scan=0;i>=0&&this.events[i].time>=cutoff&&scan++<MAX_SCAN&&out.length<MAX_CANDIDATES;i--){
-+   const e=this.events[i],age=time-e.time;if(age>=LIFE)continue;
++   const e=this.events[i],age=time-e.time;if(age>=LIFE||mode==="important"&&!importantCategories.has(e.category))continue;
 +   const key=[e.time,e.entity,e.channel,e.path,...e.origin].join('/');if(seen.has(key))continue;seen.add(key);
 +   out.push({...e,age,alpha:Math.pow(1-age/LIFE,.85)*(.55+.45*e.volume)});
 +  }
@@ -24816,10 +24948,10 @@ index 0000000..818ba48
 +}
 diff --git a/web/replay-ui.js b/web/replay-ui.js
 new file mode 100644
-index 0000000..9f2d694
+index 0000000..7ea258c
 --- /dev/null
 +++ b/web/replay-ui.js
-@@ -0,0 +1,728 @@
+@@ -0,0 +1,745 @@
 +import {adrText,adrTitle} from "./replay-fastcup-adr.js";
 +import {shortcutKey} from "./replay-shortcuts.js";
 +import {preciseClock} from "./replay-time.js";
@@ -25212,20 +25344,37 @@ index 0000000..9f2d694
 +  if(measured.length){const extra=textNode("","follow-extra");extra.append(...measured);container.replaceChildren(left,badge,right,extra);}
 +  else container.replaceChildren(left,badge,right);
 +}
-+export function appendKillWeapon(container, weapon, headshot) {
++// ReGameDLL KillRarity, sent as a separate optional u32 after stock DeathMsg.
++// All displayed modifiers come from that recorded field, not scene heuristics.
++export function killModifiers(headshot,rarity){
++  const flags=Number.isInteger(rarity)&&rarity>=0&&rarity<=0xffffffff?rarity:0;
++  const rows=[];
++  if(flags&0x002)rows.push(["blind_kill","Killer was flashed"]);
++  if(flags&0x004)rows.push(["noscope","No-scope"]);
++  if(flags&0x008)rows.push(["penetrate","Through wall"]);
++  if(flags&0x010)rows.push(["smoke_kill","Through smoke"]);
++  if(flags&0x020)rows.push(["flashbang_assist","Flash assist"]);
++  if(flags&0x200)rows.push(["inairkill","In-air kill"]);
++  if(flags&0x100)rows.push(["revenge","Revenge"]);
++  if(flags&0x0c0)rows.push(["domination",flags&0x040?"Domination began":"Domination"]);
++  if(headshot||flags&0x001)rows.push(["headshot","Headshot"]);
++  return rows;
++}
++export function appendKillWeapon(container, weapon, headshot, rarity=null) {
 +  container.append(weaponGlyph(weapon, true));
-+  if (headshot) {
-+    // Genuine Valve death-notice artwork, not the generic crosshair symbol.
++  const modifiers=killModifiers(headshot,rarity);
++  for(const [key,label] of modifiers){
 +    const s=document.createElementNS(SVG,"svg");
-+    s.setAttribute("class","ui-icon headshot");
++    s.setAttribute("class","ui-icon kill-modifier"+(key==="headshot"?" headshot":""));
 +    s.setAttribute("viewBox","0 0 32 32");
-+    s.setAttribute("aria-hidden","true");s.setAttribute("focusable","false");
++    s.setAttribute("role","img");s.setAttribute("aria-label",label);s.setAttribute("focusable","false");
++    const title=document.createElementNS(SVG,"title");title.textContent=label;
 +    const use=document.createElementNS(SVG,"use");
-+    use.setAttribute("href",new URL("./replay-weapon-icons.svg#kill-headshot",import.meta.url).href);
-+    s.append(use);
-+    container.append(s, textNode("Headshot", "sr-only"));
-+    container.title = "Headshot";
++    use.setAttribute("href",new URL("./replay-weapon-icons.svg#kill-"+key,import.meta.url).href);
++    s.append(title,use);
++    container.append(s);
 +  }
++  if(modifiers.length)container.title=modifiers.map(([,label])=>label).join(" · ");
 +}
 +
 +// One continuous scrollable rail contains the native accessible time range,
@@ -25464,7 +25613,7 @@ index 0000000..9f2d694
 +        const t=textNode(formatTime(row.time),"round-preview-event-time");
 +        if(row.kind==="kill"){
 +          const weapon=document.createElement("span");weapon.className="round-preview-weapon death-weapon";
-+          appendKillWeapon(weapon,row.weapon,row.headshot);
++          appendKillWeapon(weapon,row.weapon,row.headshot,row.killRarity);
 +          el.append(part(row.killerName,row.killerTeam),weapon,part(row.victimName,row.victimTeam),t);
 +          el.setAttribute("aria-label",row.killerName+" "+(row.weapon||"")+" "+row.victimName+(row.headshot?" headshot":"")+" at "+formatTime(row.time));
 +        }else{
@@ -26101,10 +26250,10 @@ index 0000000..d021b66
 +- Killfeed headshot: [`icon_headshot.svg`](https://github.com/Juknum/counter-strike-icons/blob/211ef3eb1c1870299b82e4b28ff42f6ce2cba16d/cs2/panorama/images/hud/deathnotice/icon_headshot.svg), Valve CS2 death-notice art, original blob `c84d64113df9e6327de1e2d9cc8fb8fcd330c1a2`. Sanitized geometry; fixed white fill mapped to currentColor.
 diff --git a/web/replay-weapon-icons.svg b/web/replay-weapon-icons.svg
 new file mode 100644
-index 0000000..3a7b25c
+index 0000000..620a59e
 --- /dev/null
 +++ b/web/replay-weapon-icons.svg
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,47 @@
 +<svg xmlns="http://www.w3.org/2000/svg">
 +<!-- Valve Corporation, CS2 game assets. Source: Juknum/counter-strike-icons @211ef3eb1c1870299b82e4b28ff42f6ce2cba16d. SVG geometry sanitized, not modified artistically. -->
 +<symbol id="weapon-ak47" viewBox="0 0 88.5 32" preserveAspectRatio="xMidYMid meet"><g><g><g><path fill-rule="evenodd" clip-rule="evenodd" fill="currentColor" d="M86.469,4.433V8.46l1.417,0.149     c0.099,0.199,0.186,0.399,0.261,0.597c0.099,0.151,0.162,0.298,0.187,0.448c0,0.123-0.063,0.248-0.187,0.374     c-0.149,0.148-0.361,0.223-0.635,0.223c-0.125,0-0.261-0.038-0.41-0.111h-0.448l-0.634,1.118l-1.194-0.485H74.791l-0.521,0.635     l-0.598-0.448H66.51l-0.112,0.635H55.132l-1.342,0.708c-0.323,0.199-0.647,0.372-0.97,0.522     c-0.348,0.099-0.584,0.149-0.709,0.149c-0.249,0-0.485-0.037-0.708-0.113c-0.15-0.023-0.25-0.085-0.298-0.187l-0.523-0.334h-5.11     c0,1.267,0.286,2.573,0.858,3.918c0.497,1.167,1.281,2.46,2.35,3.877c1.095,1.444,2.661,2.886,4.7,4.328     c-0.049,0-0.273,0.287-0.67,0.858c-0.324,0.597-0.735,1.244-1.231,1.94c-0.448,0.795-1.008,1.704-1.679,2.723     c-1.493-1.02-2.91-2.237-4.254-3.656c-1.168-1.219-2.375-2.749-3.618-4.588c-1.243-1.792-2.274-3.93-3.096-6.417     c-0.099-0.099-0.236-0.086-0.411,0.038c-0.125,0.075-0.224,0.162-0.299,0.261l-1.118-0.186c-0.572,0.323-1.169,0.547-1.791,0.671     c-0.498,0.151-1.083,0.186-1.753,0.112c-0.696-0.075-1.368-0.374-2.015-0.896c-0.05,0-0.285,0.188-0.709,0.56     c-0.422,0.375-0.882,0.859-1.379,1.454c-0.521,0.623-1.007,1.32-1.455,2.09c-0.473,0.72-0.797,1.454-0.97,2.201     c0,0.05-0.224,0.148-0.671,0.297c-0.422,0.174-0.921,0.287-1.493,0.335c-0.546,0.026-1.069-0.098-1.565-0.374     c-0.474-0.296-0.771-0.894-0.897-1.789c0.025-0.1,0.212-0.497,0.561-1.193c0.298-0.647,0.659-1.33,1.083-2.053     c0.397-0.746,0.771-1.43,1.119-2.051c0.373-0.597,0.597-0.896,0.671-0.896c-0.074,0-0.286-0.147-0.633-0.447     c-0.299-0.298-0.623-0.411-0.972-0.335c-0.073,0.025-0.322,0.111-0.745,0.26c-0.448,0.125-1.007,0.312-1.679,0.561     c-0.673,0.249-1.417,0.522-2.238,0.82c-0.847,0.299-1.691,0.597-2.538,0.896c-1.989,0.721-4.215,1.542-6.677,2.462l-8.84,2.91     L0.667,10.476c0.398-0.299,0.858-0.523,1.38-0.672c0.474-0.175,1.021-0.311,1.642-0.41C4.262,9.269,4.896,9.281,5.592,9.43     c0,0.05,0.547,0.037,1.64-0.037c1.095-0.125,2.313-0.224,3.657-0.298l5.409-0.336c0.348,0.101,0.696,0.211,1.044,0.336     c0.622,0.223,1.144,0.335,1.566,0.335c0.149,0,0.461-0.073,0.934-0.224c0.521-0.1,1.056-0.236,1.604-0.41     c0.621-0.15,1.317-0.36,2.088-0.633l3.395-2.911l0.298,0.299h20.741c0-0.049,0.076-0.111,0.225-0.185     c0.074-0.076,0.211-0.139,0.41-0.188c0.198-0.049,0.496-0.076,0.894-0.076l15.967,0.149c0.297,0.075,0.598,0.175,0.896,0.299     c0.225,0.075,0.473,0.149,0.746,0.224c0.249,0.125,0.473,0.199,0.672,0.224h6.677c0.348,0.448,0.685,0.858,1.007,1.232     c0.273,0.298,0.573,0.609,0.895,0.933c0.273,0.273,0.51,0.423,0.708,0.446h5.857l0.448-0.149c0.298-0.521,0.51-0.994,0.634-1.417     c0.174-0.349,0.336-0.709,0.485-1.082c0.124-0.375,0.236-0.609,0.335-0.71c0.075-0.348,0.112-0.534,0.112-0.56v-0.26H86.469z      M35.473,12.789l-2.015,0.037c-0.398-0.025-0.746,0.085-1.044,0.335c-0.248,0.274-0.374,0.61-0.374,1.008     c0,0.322,0.126,0.609,0.374,0.857c0.298,0.249,0.646,0.375,1.044,0.375h2.015c0.373,0,0.671-0.126,0.896-0.375     c0.224-0.248,0.334-0.535,0.334-0.857c0-0.398-0.111-0.734-0.334-1.008C36.144,12.911,35.846,12.789,35.473,12.789z" /></g></g></g></symbol>
@@ -26141,6 +26290,16 @@ index 0000000..3a7b25c
 +<symbol id="weapon-smokegrenade" viewBox="0 0 15 32" preserveAspectRatio="xMidYMid meet"><path d="M14.2822 9.81912V9.3855L13.6062 8.43874V7.73573L13.3085 7.41116L10.6312 0.595254L10.3335 0.568313V0H9.71007V0.161642L9.03528 1.1084C9.00834 0.891597 8.84541 0.864657 8.62861 0.864657C8.62861 0.864657 4.16549 0.837716 3.32777 0.864657C2.49006 0.891597 2.6517 1.40603 2.62476 2.11033H2.46183V2.89416H3.67928V4.92367C3.67928 4.92367 3.40988 5.11225 3.38165 5.46504C3.37396 5.57537 3.37011 5.7229 3.37011 5.87043C0.904426 6.1347 0 6.79025 0 6.79025V30.3233C0 30.3233 1.39064 32 5.98076 32C9.80885 32 11.7935 30.431 11.7935 30.431V7.44195L13.5253 10.0616L13.5792 27.3457C13.3368 27.8063 13.1469 28.2656 13.3085 28.2656C13.4702 28.2656 13.9846 28.2656 13.9846 28.2656L14.4439 27.914V9.873L14.2822 9.81912ZM11.2534 25.4804C11.2534 25.4804 8.9814 26.1706 5.89737 26.2104C2.81334 26.2514 0.500321 25.4804 0.500321 25.4804V23.7768C0.500321 23.7768 2.75946 24.467 5.89737 24.4529C8.94291 24.44 11.2534 23.7768 11.2534 23.7768V25.4804Z" fill="currentColor" /></symbol>
 +<symbol id="weapon-scar20" viewBox="0 0 98 32" preserveAspectRatio="xMidYMid meet"><g><g><g><path fill-rule="evenodd" clip-rule="evenodd" fill="currentColor" d="M96.885,14.225c0,0.025,0,0.062,0,0.111v0.037     c0,0.026,0,0.063,0,0.112c0,0.025,0,0.049,0,0.075c0,0.024,0,0.049,0,0.075c0,0.049,0,0.086,0,0.111v0.037     c0,0.025,0,0.062,0,0.112c0,0.024,0,0.049,0,0.074s0,0.05,0,0.074c0,0.025,0,0.05,0,0.075c0,0.024,0,0.049,0,0.074v0.148     c-0.075,0-0.149,0-0.223,0c-1.19,0-2.368,0-3.533,0v0.113c-0.149,0-0.298,0-0.446,0v-0.113c-1.661,0-3.322,0-4.983,0     c0,0.026,0,0.05,0,0.075c0,0.026,0,0.062,0,0.112c0,0.024,0,0.063,0,0.112v0.037c-0.074,0-0.136,0-0.186,0v-0.074     c-0.05,0-0.1,0-0.149,0v-0.037c0-0.024,0-0.05,0-0.075v-0.036c0-0.025,0-0.063,0-0.113c-0.149,0-0.322,0-0.52,0v0.113     c-0.05,0-0.111,0-0.186,0v-0.113c-0.149,0-0.323,0-0.52,0c0,0.026,0,0.05,0,0.075v0.112c0,0.049,0,0.1,0,0.149     c-0.05,0-0.113,0-0.187,0c-0.049,0-0.1,0-0.148,0v0.037c-0.05,0-0.112,0-0.186,0v-0.037c0-0.049,0-0.1,0-0.149     c0-0.05,0-0.086,0-0.112c0-0.049,0-0.099,0-0.148c0-0.025,0-0.05,0-0.075c-2.951,0-5.889,0-8.814,0     c-0.024,0-0.037-0.012-0.037-0.037c-0.024,0-0.037-0.013-0.037-0.037c-0.024,0-0.049,0-0.074,0h-0.111v0.26     c-0.124,0-0.236,0-0.335,0c-4.462,0-8.925-0.012-13.387-0.038v0.41c-0.024,0-0.049,0.012-0.074,0.037v0.596     c0.049,0,0.087,0,0.111,0v0.333c-0.024,0-0.062,0-0.111,0l-0.037,0.038h-0.038c0,0.024-0.012,0.037-0.038,0.037v-0.037     c0.025,0,0.038-0.013,0.038-0.038c-0.124,0-0.272,0-0.446,0v0.075c-0.124,0-0.248,0-0.372,0v-0.335c-0.249,0-0.483,0-0.706,0     v0.298c-0.1,0-0.21,0-0.334,0v-0.298c-0.149,0-0.31,0-0.483,0v0.26c-0.149,0-0.273,0-0.372,0v-0.26c-0.174,0-0.36,0-0.559,0v0.26     c-0.148,0-0.272,0-0.371,0v-0.26c-0.174,0-0.335,0-0.483,0v0.26c-0.15,0-0.273,0-0.372,0v-0.26c-0.174,0-0.36,0-0.559,0v0.26     c-0.099,0-0.209,0-0.333,0v-0.26h-0.15c-0.098,0-0.197,0-0.296,0v0.335c-0.124,0-0.236,0-0.334,0v-0.335c-0.174,0-0.36,0-0.559,0     v0.26c-0.098,0-0.21,0-0.333,0v-0.26c-0.15,0-0.311,0-0.483,0v0.26c-0.149,0-0.286,0-0.41,0v-0.26c-0.174,0-0.347,0-0.521,0v0.26     c-0.125,0-0.26,0-0.409,0v-0.26c-0.174,0-0.348,0-0.521,0v0.223c-0.125,0-0.235,0-0.333,0v-0.223c-0.15,0-0.324,0-0.522,0v0.26     c-0.099,0-0.21,0-0.334,0v-0.26c-0.149,0-0.311,0-0.483,0v0.26c-0.125,0-0.236,0-0.335,0v-0.26c-0.198,0-0.384,0-0.558,0v0.223     c-0.124,0-0.261,0-0.409,0v-0.223c-0.149,0-0.31,0-0.483,0v0.26c-0.125,0-0.236,0-0.334,0v-0.26c-0.198,0-0.41,0-0.633,0v0.26     c-0.396,0-0.781,0-1.152,0v-0.26c-0.149,0-0.285,0-0.41,0v0.112l-0.037,0.037v0.037l-0.038,0.037v0.075     c0,0.024-0.012,0.037-0.038,0.037c-0.025,0-0.037,0.012-0.037,0.037h-0.037c-0.099,0-0.198,0-0.297,0     c-0.075,0.025-0.149,0.038-0.223,0.038c-0.025,0.024-0.063,0.037-0.112,0.037l-0.037,0.037c-0.024,0.025-0.061,0.037-0.112,0.037     l-0.037,0.038h-0.037c-0.074,0.024-0.148,0.037-0.223,0.037c-0.05,0-0.1,0.012-0.149,0.036l-0.037,0.037v0.037     c-0.025,0-0.05,0.013-0.074,0.039l-0.075,0.037c0,0.024-0.012,0.037-0.037,0.037l-0.074,0.074h-0.037     c0,0.024-0.013,0.037-0.038,0.037v0.074l-0.037,0.037H45.42v0.037c0,0.025,0,0.05,0,0.074v0.038c0,0.025,0,0.049,0,0.074v0.52     c0,0.026,0,0.05,0,0.074c0,0.05,0,0.1,0,0.149c0,0.05,0,0.088,0,0.112v0.148c0,0.05,0,0.1,0,0.149c0,0.05,0,0.087,0,0.112     c0,0.05,0,0.1,0,0.148s0,0.099,0,0.149c0,0.025,0,0.05,0,0.075v0.037l0.112,0.11h0.037c0.024,0,0.049,0.014,0.074,0.039     c0.024,0,0.037,0.012,0.037,0.037l0.038,0.037c0.024,0,0.037,0.012,0.037,0.037v0.706h-0.037c0,0.024-0.013,0.038-0.038,0.038     v0.037h-0.037c-0.074,0-0.162,0-0.26,0v0.111c-0.024,0-0.075,0-0.149,0c-0.024,0-0.049,0-0.074,0v0.038c0,0.075,0,0.148,0,0.223     c0,0.074,0,0.148,0,0.223c0,0.049,0,0.112,0,0.187c0,0.099,0,0.174,0,0.223c0,0.074,0,0.149,0,0.224c0,0.073,0,0.148,0,0.222     c0,0.074,0,0.15,0,0.224s0,0.148,0,0.223c0,0.074,0,0.136,0,0.187c0,0.074,0,0.161,0,0.259c0,0.05,0,0.112,0,0.186     c0,0.075,0,0.148,0,0.224c0,0.074,0,0.148,0,0.222s0,0.149,0,0.223c0,0.075,0,0.149,0,0.224c0,0.049,0,0.11,0,0.186     c0,0.098,0,0.174,0,0.223c0,0.073,0,0.149,0,0.223c0,0.074,0,0.149,0,0.223c0,0.075,0,0.149,0,0.223c0,0.049,0,0.124,0,0.223     c0,0.074,0,0.138,0,0.186c0,0.074,0,0.162,0,0.261c0,0.05,0,0.111,0,0.186c0,0.074,0,0.149,0,0.224c0,0.074,0,0.148,0,0.223     c0,0.074,0,0.136,0,0.186c0,0.099,0,0.186,0,0.26c0,0.049,0,0.112,0,0.187c0,0.098,0,0.172,0,0.222c0,0.075,0,0.149,0,0.223     c0,0.049,0,0.124,0,0.223c0,0.075,0,0.137,0,0.187c0,0.049,0,0.099,0,0.148v0.112c0,0.073,0,0.136,0,0.186v0.148     c0,0.025,0,0.062,0,0.111c0,0.026,0,0.05,0,0.075c0.025,0,0.05,0,0.074,0v0.223c-2.157,0-4.314,0-6.47,0c-0.05,0-0.099,0-0.148,0     c-0.025,0-0.062,0-0.113,0v-0.074c0-0.025,0-0.049,0-0.074s0-0.05,0-0.075v-0.075c0-0.024,0-0.049,0-0.074v-0.037     c0-0.025,0-0.049,0-0.075v-0.036c0-0.025,0-0.05,0-0.075h-0.036v-0.038c-0.1,0-0.199,0-0.297,0v-0.446     c0.024,0,0.049-0.013,0.074-0.038c0-0.099,0-0.173,0-0.223c0-0.075,0-0.149,0-0.223c0-0.075,0-0.149,0-0.224     c0-0.073,0-0.147,0-0.223c0-0.05,0-0.124,0-0.222c0-0.074,0-0.137,0-0.186c0-0.074,0-0.161,0-0.261c0-0.049,0-0.111,0-0.186     c0-0.074,0-0.149,0-0.223s0-0.149,0-0.224c0-0.074,0-0.135,0-0.186c0-0.098,0-0.185,0-0.26c0-0.049,0-0.111,0-0.185     c0-0.1,0-0.174,0-0.224c0-0.074,0-0.148,0-0.224c0-0.073,0-0.147,0-0.222c0-0.074,0-0.149,0-0.222c0-0.05,0-0.125,0-0.225     c0-0.074,0-0.135,0-0.186c0-0.074,0-0.162,0-0.26c0-0.05,0-0.112,0-0.186c0-0.075,0-0.148,0-0.223c0-0.074,0-0.149,0-0.223     c0-0.074,0-0.137,0-0.187c0-0.099,0-0.186,0-0.261c0-0.049,0-0.11,0-0.186c0-0.074,0-0.135,0-0.186c-0.05,0-0.099,0-0.149,0     c-0.1,0-0.186,0-0.261,0h-0.036c-0.025,0-0.05,0.013-0.075,0.038c-0.025,0-0.038,0.013-0.038,0.038h-0.037     c-0.024,0-0.061,0.012-0.111,0.036c-0.05,0-0.1,0.012-0.148,0.038v0.148c-1.587,0.025-3.173,0.038-4.76,0.038     c-0.149,0-0.273,0-0.373,0v0.186l-0.074,0.074v0.038l-0.038,0.037v0.038h-0.037l-0.036,0.038v0.074h-0.038     c0,0.024-0.012,0.037-0.037,0.037v0.074c-0.024,0-0.038,0.012-0.038,0.038v0.074h-0.037l-0.075,0.075v0.037     c-0.024,0-0.036,0.012-0.036,0.037V23h-0.038v0.075h-0.037v0.036c-0.024,0-0.037,0.013-0.037,0.037v0.039h-0.075v0.074h0.037     v0.111l0.038,0.037v0.038c0.024,0,0.037,0.012,0.037,0.036v0.038h0.037v0.037c0.025,0,0.038,0.012,0.038,0.037v0.446     c-0.025,0.025-0.049,0.037-0.075,0.037c-0.173,0-0.36,0-0.557,0l-0.038,0.037v0.075c-0.024,0-0.037,0.013-0.037,0.038v0.037     c0,0.024-0.012,0.037-0.037,0.037l-0.037,0.036v0.039h-0.038v0.038c0,0.024-0.012,0.037-0.037,0.037v0.037l-0.037,0.036v0.038     h-0.037V24.6h-0.037v0.073l-0.037,0.038v0.037H30.77v0.038c0,0.025-0.013,0.036-0.037,0.036v0.038h-0.038v0.037     c0,0.025-0.012,0.038-0.038,0.038c0,0.024-0.012,0.037-0.037,0.037v0.076h-0.038v0.185c0,0.025-0.012,0.038-0.037,0.038     c0,0.026-0.013,0.038-0.038,0.038v0.037c-0.024,0.024-0.049,0.037-0.074,0.037v0.074h-0.037v0.075l-0.037,0.038v0.037     c0,0.025-0.013,0.037-0.038,0.037v0.037c0,0.024-0.012,0.037-0.037,0.037v0.039l-0.037,0.036c0,0.025-0.012,0.038-0.037,0.038     v0.111c0,0.025-0.013,0.038-0.037,0.038l-0.039,0.037c0,0.024-0.011,0.037-0.036,0.037v0.037l-0.038,0.038v0.037h-0.036v0.038     c-0.026,0.024-0.051,0.038-0.076,0.038v0.037l-0.037,0.038c0,0.024-0.013,0.037-0.037,0.037v0.038     c0,0.024-0.012,0.037-0.037,0.037v0.037c0,0.024-0.012,0.037-0.038,0.037v0.111c-0.024,0-0.037,0.012-0.037,0.037v0.038h-0.038     l0.038,0.036v0.037c0.024,0,0.037,0.013,0.037,0.039v0.037h0.038v0.483l-0.038,0.038c0,0.024-0.013,0.037-0.037,0.037v0.037     h-0.038V27.5l-0.038,0.037v0.075l-0.037,0.038c-0.024,0-0.05,0-0.074,0v0.037c-0.174,0-0.36,0-0.559,0     c-0.023-0.024-0.061-0.037-0.111-0.037c-0.025,0-0.05-0.013-0.075-0.038c-0.024-0.025-0.049-0.038-0.073-0.038     c-0.025-0.025-0.063-0.037-0.112-0.037c-0.074-0.024-0.137-0.037-0.186-0.037v-0.037c-0.075-0.024-0.149-0.037-0.223-0.037     c-0.074-0.025-0.137-0.037-0.186-0.037s-0.099,0-0.148,0c-0.05-0.026-0.087-0.037-0.111-0.037     c-0.075-0.025-0.15-0.038-0.224-0.038c-0.024-0.025-0.062-0.038-0.111-0.038c-0.025,0-0.062-0.011-0.112-0.037     c-0.05-0.024-0.086-0.038-0.11-0.038c-0.051-0.024-0.101-0.037-0.149-0.037c-0.025,0-0.051-0.013-0.075-0.039     c-0.075-0.024-0.137-0.036-0.186-0.036c-0.049-0.025-0.099-0.038-0.148-0.038c-0.025,0-0.063,0-0.112,0v-0.037     c-0.05-0.025-0.1-0.037-0.148-0.037c-0.05-0.024-0.087-0.038-0.113-0.038c-0.049,0-0.098-0.012-0.148-0.037     c-0.049-0.024-0.1-0.036-0.149-0.036c-0.024-0.026-0.062-0.038-0.111-0.038c-0.049-0.025-0.1-0.037-0.15-0.037     c-0.074,0-0.124-0.012-0.148-0.039c-0.024-0.024-0.049-0.037-0.074-0.037c-0.049-0.024-0.087-0.036-0.111-0.036     c-0.05,0-0.1,0-0.15,0c-0.073-0.026-0.135-0.038-0.186-0.038l-0.036-0.037v-0.447h0.036v-0.148c0.025,0,0.038-0.012,0.038-0.037     h0.038c0-0.025,0.012-0.038,0.038-0.038V25.9l0.037-0.037v-0.037c0.024-0.025,0.049-0.038,0.074-0.038v-0.111h0.037v-0.037     c0.025,0,0.051,0,0.075,0v-0.074h0.037v-0.038c0.025-0.024,0.05-0.038,0.074-0.038v-0.075h0.037c0.025,0,0.037-0.012,0.037-0.037     v-0.037h0.038v-0.074h0.037v-0.074c0.024,0,0.037-0.013,0.037-0.038v-0.036h0.037v-0.038c0.025-0.025,0.05-0.037,0.075-0.037     v-0.076h0.038c0-0.024,0.012-0.037,0.037-0.037l0.037-0.038V24.86l0.038-0.038c0-0.024,0.013-0.036,0.037-0.036v-0.149     c0.025,0,0.037-0.012,0.037-0.037v-0.038h0.075v-0.074l0.074-0.074v-0.076c0.026,0,0.037-0.011,0.037-0.036     c0.025,0,0.038-0.013,0.038-0.037h0.036c0-0.024,0.013-0.037,0.038-0.037v-0.112l0.075-0.074v-0.037l0.074-0.074     c0.025,0,0.037-0.013,0.037-0.037v-0.038h0.076v-0.075l0.037-0.037v-0.076l0.038-0.037v-0.074h0.037v-0.037h0.038l0.074-0.038     v-0.074l0.037-0.037v-0.074h0.037v-0.037c0.025,0,0.037-0.012,0.037-0.037v-0.037h0.037l0.038-0.039v-0.073h0.037v-0.15h0.038     l0.037-0.037v-0.075c0.025,0,0.05,0,0.074,0h0.039v-0.112h0.036c0-0.024,0.013-0.037,0.037-0.037v-0.111h0.037v-0.037     l0.037-0.038h0.038v-0.075c0-0.024,0.012-0.038,0.037-0.038v-0.111l0.036-0.037c0-0.024,0.014-0.037,0.039-0.037v-0.074h0.075     v-0.074c0.024,0,0.049,0,0.073,0c0-0.024,0.013-0.038,0.038-0.038v-0.038c0.024,0,0.037-0.012,0.037-0.037v-0.111l0.038-0.038     h0.036l0.075-0.074v-0.074c0.024,0,0.05,0,0.075,0c0-0.025,0.012-0.038,0.037-0.038v-0.075h0.037v-0.036l0.037-0.038v-0.037     h0.037c0.025,0,0.038-0.012,0.038-0.037v-0.038l0.037-0.036c0-0.026,0.013-0.038,0.038-0.038v-0.073h0.038v-0.037l0.036-0.037     c0.025,0,0.037-0.014,0.037-0.039h0.038v-0.037l0.038-0.037v-0.075h0.037V20.77h0.037v-0.038l0.037-0.037     c0.025,0,0.038-0.013,0.038-0.037h0.037l0.074-0.075v-0.038c0.025,0,0.038-0.013,0.038-0.037v-0.037h0.038v-0.075     c0.024,0,0.037-0.013,0.037-0.038l0.037-0.037v-0.037l0.039-0.038v-0.037h0.037l0.037-0.039c0-0.024,0.013-0.037,0.037-0.037     l0.037-0.037v-0.038c0.025-0.024,0.049-0.036,0.075-0.036v-0.038h0.074v-0.112h0.038v-0.112l0.037-0.037v-0.074h0.037     c0-0.025,0.013-0.037,0.037-0.037v-0.298h0.038V19.17l-0.038-0.038v-0.148c-0.024-0.025-0.05-0.037-0.074-0.037V18.91     c0-0.025-0.012-0.037-0.037-0.037v-0.037l-0.038-0.038c0-0.024-0.012-0.038-0.037-0.038v-0.037l-0.038-0.037h-0.037l-0.112-0.074     v-0.038H28.91c-0.025-0.024-0.05-0.037-0.075-0.037l-0.037-0.037v-0.075c-0.025-0.024-0.062-0.036-0.112-0.036l-0.037-0.038     c0-0.025-0.013-0.038-0.038-0.038c-0.024-0.024-0.049-0.037-0.075-0.037c0-0.024-0.012-0.037-0.037-0.037h-0.037v-0.036     c0-0.026-0.013-0.038-0.037-0.038c-0.026,0-0.038-0.012-0.038-0.037c-0.025-0.024-0.049-0.037-0.075-0.037     c-1.189-0.025-2.367-0.038-3.532-0.038v-0.037c-0.025,0-0.038-0.013-0.038-0.038v-0.037c0-0.024-0.013-0.037-0.037-0.037     l-0.148-0.148c-0.024,0-0.049-0.013-0.074-0.038h-0.038c-0.025,0-0.05,0-0.074,0c0-0.025-0.012-0.038-0.037-0.038     c-0.049,0-0.087,0-0.112,0v0.038c-0.024,0-0.049,0-0.074,0h-0.074c-0.348,0-0.67,0-0.968,0v-0.074     c-0.769,0-1.537,0.013-2.305,0.037c-0.025,0.025-0.05,0.038-0.075,0.038c-0.199,0-0.384,0-0.557,0h-0.038l-0.074,0.074     c-0.024,0-0.038,0.013-0.038,0.038c-0.024,0-0.036,0.012-0.036,0.036h-0.038c0,0.025-0.012,0.038-0.037,0.038h-0.037v0.037     l-0.038,0.037c0,0.025-0.012,0.038-0.036,0.038c0,0.025-0.013,0.037-0.039,0.037v0.038l-0.036,0.037     c0,0.025-0.012,0.037-0.038,0.037v0.074c-0.025,0-0.049,0-0.074,0l-0.039,0.037H19.54v0.037l-0.038,0.038     c-0.024,0-0.037,0.012-0.037,0.038c-0.025,0-0.037,0.012-0.037,0.036h-0.037c-0.025,0.025-0.05,0.037-0.075,0.037v0.038     c-0.024,0-0.037,0.012-0.037,0.037h-0.036v0.037c-0.026,0.026-0.05,0.038-0.076,0.038c-0.024,0-0.049,0-0.074,0     c-0.025,0-0.037,0.012-0.037,0.037h-0.037v0.074l-0.037,0.037v0.038c0,0.025-0.013,0.038-0.038,0.038v0.037     c-0.025,0-0.037,0.012-0.037,0.037c-0.025,0-0.038,0.013-0.038,0.038h-0.037c0,0.024-0.013,0.037-0.037,0.037v0.037     c-0.026,0-0.038,0.013-0.038,0.038H18.72v0.074c-0.024,0-0.036,0.013-0.036,0.038l-0.075,0.074v0.037     c0,0.025-0.012,0.037-0.038,0.037h-0.037c-0.024,0-0.037,0.013-0.037,0.038h-0.037c0,0.024-0.013,0.037-0.037,0.037v0.037     c-0.025,0-0.038,0.012-0.038,0.038c-0.024,0-0.037,0.011-0.037,0.035h-0.037v0.039l-0.037,0.037v0.037     c-0.025,0-0.038,0.012-0.038,0.037h-0.074v0.036c-0.025,0-0.037,0.014-0.037,0.038v0.037h-0.038v0.039h-0.037     c0,0.023-0.012,0.037-0.038,0.037c-0.024,0-0.049,0.012-0.074,0.037h-0.038v0.037c0,0.025-0.013,0.037-0.037,0.037v0.038h-0.038     v0.038l-0.036,0.036V20.1l-0.039,0.037c0,0.025,0.013,0.05,0.039,0.075v0.037c-0.025,0.025-0.039,0.05-0.039,0.075     s0.013,0.037,0.039,0.037c0,0.024,0,0.05,0,0.075c0,0.024,0,0.05,0,0.074c0,0.024,0,0.049,0,0.075c0,0.025,0,0.049,0,0.075v0.074     c0,0.025,0,0.049,0,0.075c0,0.025,0,0.049,0,0.074s0,0.05,0,0.074c0,0.025,0,0.05,0,0.074v0.037c0,0.025,0,0.051,0,0.076     c0,0.024,0,0.049,0,0.074v0.036c-0.025,0.025-0.051,0.05-0.075,0.074c0,0.025,0,0.05,0,0.075c-0.024,0-0.05,0-0.074,0     c0,0.024,0,0.049,0,0.075c-0.025,0.024-0.049,0.049-0.074,0.074c-0.025,0.025-0.05,0.037-0.074,0.037     c0,0.025-0.013,0.038-0.038,0.038s-0.062,0.012-0.111,0.037c-0.025,0-0.05,0-0.075,0c-0.024-0.025-0.049-0.037-0.074-0.037     c-0.024,0-0.037-0.013-0.037-0.038c-2.207,0-4.413,0-6.62,0c-0.769,0-1.548,0-2.343,0c-0.694,0-1.388,0-2.083,0V21.55     c-0.025,0-0.049,0-0.074,0v-0.074H6.004c0-0.026-0.013-0.038-0.038-0.038V21.29c-0.024,0-0.062,0-0.11,0v-0.038     c0-0.073,0-0.135,0-0.186v-0.037c-0.084-0.024-0.159-0.037-0.224-0.037c0-0.025,0-0.05,0-0.075v-0.037c0-0.025,0-0.049,0-0.074     V20.77c0-0.025,0-0.05,0-0.074c-0.716,0-1.422,0-2.119,0c0,0.049,0,0.099,0,0.148c0,0.074,0,0.149,0,0.222     c0,0.076,0,0.15,0,0.224s0,0.136,0,0.186c0,0.074,0,0.161,0,0.259c0,0.05,0,0.113,0,0.187c0,0.075,0,0.148,0,0.223     c0,0.075,0,0.149,0,0.223c0,0.075,0,0.15,0,0.224c0,0.074,0,0.149,0,0.223c0,0.05,0,0.111,0,0.186c0,0.025,0,0.05,0,0.075v0.408     c-0.125,0-0.248,0-0.372,0v-0.036c-0.322-0.025-0.669-0.038-1.042-0.038v0.26c-0.025,0.026-0.049,0.038-0.075,0.038v0.372H1.988     c-0.025,0-0.05,0-0.075,0c-0.147,0-0.31,0-0.482,0c0.024,0.001,0.036,0.013,0.036,0.037l0.037,0.037H1.467     c-0.049,0-0.086,0-0.111,0L1.318,24.19c-0.024,0-0.049,0-0.074,0c-0.1,0-0.174,0-0.224,0c-0.123,0-0.235,0-0.334,0v-0.038     c0-0.024,0-0.062,0-0.111c0-0.025,0-0.062,0-0.111v-0.075c0-0.05,0-0.1,0-0.149c0-0.025,0-0.063,0-0.111c0-0.025,0-0.049,0-0.074     c0-0.05,0-0.086,0-0.112c0-0.049,0-0.087,0-0.111c0-0.049,0-0.086,0-0.111c0-0.026,0-0.063,0-0.111c0-0.05,0-0.087,0-0.113     c0-0.049,0-0.086,0-0.111c0-0.024,0-0.062,0-0.111c0-0.026,0-0.062,0-0.112c0-0.025,0-0.062,0-0.111c0-0.025,0-0.05,0-0.075     c0-0.05,0-0.099,0-0.148c0-0.025,0-0.063,0-0.111c0.049,0,0.111,0,0.186,0v-0.298c0-0.024,0.013-0.036,0.037-0.036v-0.038     c0-0.05,0-0.124,0-0.223c0-0.075,0-0.137,0-0.186c0-0.075,0-0.149,0-0.223c0-0.074,0-0.149,0-0.224s0-0.148,0-0.223     c0-0.074,0-0.148,0-0.223c0-0.074,0-0.136,0-0.186c0-0.075,0-0.162,0-0.261c0-0.049,0-0.111,0-0.186c0-0.073,0-0.149,0-0.223     c0-0.074,0-0.15,0-0.223c0-0.074,0-0.149,0-0.224c0-0.074,0-0.148,0-0.223c0-0.049,0-0.112,0-0.186c0-0.099,0-0.173,0-0.223     c0-0.074,0-0.149,0-0.223c0-0.075,0-0.148,0-0.223c0-0.074,0-0.149,0-0.223c0-0.074,0-0.148,0-0.224c0-0.075,0-0.137,0-0.186     c0-0.075,0-0.161,0-0.26c0-0.049,0-0.112,0-0.186c0-0.075,0-0.149,0-0.224s0-0.149,0-0.223c0-0.074,0-0.136,0-0.186     c0-0.099,0-0.186,0-0.261c0-0.05,0-0.111,0-0.186c0-0.099,0-0.172,0-0.223c0-0.074,0-0.148,0-0.223c0-0.073,0-0.148,0-0.224     c0-0.074,0-0.148,0-0.222H0.872v-0.038l-0.038-0.037c-0.025-0.024-0.037-0.05-0.037-0.074c0-0.025,0-0.049,0-0.075     c0-0.024,0-0.048,0-0.074v-0.037c0-0.025,0-0.05,0-0.075c0-0.023,0-0.048,0-0.073c0-0.026,0-0.051,0-0.076v-0.037     c0-0.024,0-0.049,0-0.074v-0.039c0-0.025,0-0.049,0-0.073c0-0.025,0-0.049,0-0.075c0-0.024,0-0.049,0-0.075     c0-0.024,0-0.049,0-0.074v-0.074c0-0.025,0-0.049,0-0.074c0-0.026,0-0.05,0-0.075c0-0.025,0-0.05,0-0.075s0-0.05,0-0.075v-0.037     c0-0.025,0-0.049,0-0.074s0-0.049,0-0.075v-0.074H0.723c-0.025,0-0.037-0.013-0.037-0.038v-0.186c0-0.025,0-0.051,0-0.075v-0.26     c-0.05,0-0.112,0-0.187,0v-0.335c0.272,0,0.546,0,0.818,0v0.037c0.273,0,0.534,0,0.781,0v0.335c-0.025,0-0.062,0-0.111,0     l0.036,0.037c0.472,0,0.931,0,1.377,0v0.261c0.049,0,0.086,0,0.111,0v0.038c0,0.05,0,0.111,0,0.186c0,0.099,0,0.173,0,0.223     c0,0.075,0,0.149,0,0.223c0,0.075,0,0.149,0,0.225c0,0.074,0,0.148,0,0.222c0,0.05,0,0.125,0,0.224c0,0.075,0,0.136,0,0.186     c0,0.074,0,0.16,0,0.26c0,0.05,0,0.112,0,0.186c0,0.075,0,0.148,0,0.223s0,0.149,0,0.224c0,0.074,0,0.135,0,0.186     c0,0.099,0,0.187,0,0.26c0,0.049,0,0.112,0,0.186c0.768,0,1.549,0,2.343,0c0-0.074,0-0.148,0-0.223c0-0.075,0-0.148,0-0.223     c0-0.051,0-0.125,0-0.223c0-0.05,0-0.099,0-0.148c0.049,0,0.086,0,0.11,0c0.075,0,0.149,0,0.224,0c1.115,0,2.219,0,3.309,0     c0-0.051,0-0.101,0-0.15c0-0.049,0-0.099,0-0.148s0-0.086,0-0.112c0-0.049,0-0.099,0-0.148c0-0.051,0-0.1,0-0.149     c0-0.025,0-0.063,0-0.111c0-0.05,0-0.101,0-0.149v-0.037c-0.942,0-1.884,0-2.826,0v-0.075c-0.125,0-0.248,0-0.372,0v-0.445     c-0.025,0-0.037-0.013-0.037-0.039v-0.297H6.228v-0.037c0-0.049,0-0.111,0-0.186c0-0.025,0-0.061,0-0.111     c0-0.076,0-0.137,0-0.187c0-0.074,0-0.125,0-0.148c0-0.049,0-0.112,0-0.187c0-0.05,0-0.099,0-0.148c0-0.05,0-0.111,0-0.186     c0-0.05,0-0.088,0-0.112c0-0.074,0-0.136,0-0.185c0-0.075,0-0.137,0-0.187c0-0.049,0-0.1,0-0.149c0-0.049,0-0.11,0-0.186     c0-0.024,0-0.074,0-0.148c0-0.05,0-0.099,0-0.149c0-0.049,0-0.098,0-0.149c0-0.074,0-0.136,0-0.187c0-0.049,0-0.098,0-0.147     c0-0.05,0-0.111,0-0.186c-0.025,0-0.038-0.013-0.038-0.038v-0.334c0-0.024,0.012-0.037,0.038-0.037V10.06     c0.049,0,0.099,0,0.147,0V9.911c0.05,0,0.1-0.013,0.149-0.038V9.8c0.075,0,0.149-0.012,0.223-0.038     c0.025,0,0.038-0.013,0.038-0.038c0.124,0,0.248,0,0.373,0c3.147,0,6.284,0,9.406,0c0.1,0,0.187,0,0.261,0     c0.446-0.025,0.893-0.037,1.339-0.037H18.2V9.651c0.248,0.025,0.508,0.037,0.782,0.037c0.222,0.024,0.433,0.037,0.632,0.037     h0.222c0.372,0,0.746,0,1.116,0v0.038c0.075,0,0.174,0,0.299,0L21.287,9.8h0.037l0.038,0.038c0,0.024,0.013,0.036,0.037,0.036     v0.484c-0.024,0-0.037,0.012-0.037,0.037h-0.038v0.075l-0.037,0.037v0.074c-0.024,0-0.036,0.012-0.036,0.038l-0.037,0.037     c0,0.024-0.013,0.038-0.039,0.038c0,0.024-0.012,0.036-0.037,0.036l-0.073,0.075v0.037l-0.076,0.073v0.037l-0.149,0.149h-0.037     v0.076l-0.075,0.036v0.038l-0.074,0.111h-0.037v0.037l-0.074,0.075v0.037l-0.112,0.074v0.039c-0.025,0-0.037,0.012-0.037,0.037     v0.036c0,0.025-0.013,0.038-0.037,0.038v0.075c-0.025,0-0.051,0-0.076,0c0,0.023-0.013,0.037-0.036,0.037     c0,0.024-0.012,0.037-0.038,0.037l-0.036,0.037c-0.025,0-0.05,0-0.075,0v0.075c-0.025,0-0.037,0.013-0.037,0.037v0.037h-0.038     v0.112c-0.024,0-0.036,0.013-0.036,0.037l-0.075,0.074h-0.037v0.038c-0.025,0-0.038,0.012-0.038,0.038L19.8,12.403     c0,0.025-0.013,0.037-0.039,0.037v0.037c-0.024,0-0.036,0.013-0.036,0.037l-0.075,0.111h-0.036v0.038l-0.075,0.074v0.037h-0.038     v0.075c-0.024,0-0.037,0.013-0.037,0.038v0.037h-0.037c0,0.024-0.013,0.037-0.037,0.037h-0.038c-0.025,0-0.037,0.012-0.037,0.038     l-0.037,0.037v0.037h-0.036l-0.039,0.037v0.037h-0.038c0,0.024-0.012,0.037-0.037,0.037l-0.074,0.076h-0.037v0.037l-0.037,0.036     v0.038h-0.038v0.037l-0.037,0.038v0.038l-0.074,0.074h-0.037l-0.076,0.074c-0.024,0-0.036,0.012-0.036,0.037H18.61l-0.112,0.149     h-0.037v0.038c-0.025,0-0.037,0.012-0.037,0.036v0.039c-0.049,0-0.087,0-0.112,0l-0.037,0.036c0,0.025-0.013,0.038-0.038,0.038     L18.2,14.038c-0.024,0-0.05,0-0.074,0c0,0.025-0.013,0.038-0.038,0.038c-0.025,0.025-0.048,0.038-0.074,0.038l-0.036,0.036v0.038     h-0.076c0,0.025-0.013,0.037-0.037,0.037l-0.074,0.075h-0.039v0.036c-0.025,0.025-0.049,0.037-0.074,0.037h-0.037     c-0.049,0-0.086,0-0.112,0v0.039c-0.049,0-0.087,0-0.111,0c-1.314,0-2.628,0-3.942,0v0.11l-0.037,0.038v0.111l-0.112,0.075     c0,0.023,0,0.049,0,0.074s0,0.05,0,0.075v0.037c0,0.024,0,0.05,0,0.074v0.075c0,0.024,0,0.049,0,0.074v0.037     c0,0.025,0,0.05,0,0.075c0,0.024,0,0.049,0,0.073v0.038c0,0.024,0,0.05,0,0.075c0.942,0,1.859,0,2.752,0c0.62,0,1.228,0,1.821,0     h0.038c0-0.025,0.012-0.039,0.038-0.039v-0.037c0.024,0,0.036-0.012,0.036-0.038h0.038c0.024,0,0.049-0.012,0.074-0.037     c0.024,0,0.037-0.012,0.037-0.036H18.2c0-0.025,0.013-0.038,0.037-0.038v-0.037c0.025,0,0.038-0.012,0.038-0.037     c0.024,0,0.037-0.013,0.037-0.037h0.037c0-0.025,0.013-0.037,0.037-0.037h0.038l0.074-0.075h0.037     c0-0.024,0.012-0.037,0.037-0.037v-0.074c0.025,0,0.038-0.013,0.038-0.039v-0.037c0-0.024,0.012-0.037,0.037-0.037v-0.037h0.038     c0.024,0,0.036-0.013,0.036-0.038l0.038-0.038v-0.073c0.025,0,0.038-0.014,0.038-0.038h0.037     c0.025-0.026,0.049-0.038,0.074-0.038v-0.037c0.024,0,0.049-0.013,0.075-0.037v-0.037c0-0.026,0.013-0.039,0.037-0.039v-0.037     l0.037-0.036h0.037c0-0.025,0.012-0.037,0.037-0.037v-0.075c0.025,0,0.037-0.012,0.037-0.038h0.038v-0.074     c0.025,0,0.039-0.012,0.039-0.038h0.036l0.037-0.037v-0.038c0-0.024,0.012-0.036,0.037-0.036v-0.075h0.038l0.037-0.038     c0.024-0.024,0.049-0.037,0.073-0.037v-0.037l0.038-0.038h0.036c0-0.023,0.013-0.037,0.039-0.037h0.036     c0.025,0,0.038-0.013,0.038-0.037s0.013-0.037,0.038-0.037v-0.037h0.036c0-0.025,0.013-0.038,0.039-0.038v-0.074     c0.024,0,0.036-0.013,0.036-0.038c0.026,0,0.038-0.012,0.038-0.037l0.037-0.038c0.024,0,0.05,0,0.075,0v-0.036l0.036-0.037     v-0.076c0.025,0,0.038-0.013,0.038-0.037c0.024,0,0.037-0.013,0.037-0.037v-0.111h0.037l0.038-0.038     c0-0.025,0.012-0.037,0.036-0.037v-0.037c0.026,0,0.038-0.012,0.038-0.038h0.036v-0.037l0.037-0.038v-0.037     c0.025,0,0.039-0.012,0.039-0.037l0.037-0.037h0.037v-0.038h0.037c0.025,0,0.037-0.012,0.037-0.037l0.077-0.074v-0.037     c0.024,0,0.036-0.013,0.036-0.037c0.024,0,0.037-0.012,0.037-0.037h0.037c0-0.025,0.013-0.037,0.038-0.037v-0.075h0.038     c0-0.025,0.012-0.038,0.037-0.038c0-0.024,0.013-0.037,0.037-0.037c0.025,0,0.038-0.012,0.038-0.037     c0.024,0,0.037-0.012,0.037-0.037h0.037c0-0.025,0.012-0.037,0.038-0.037v-0.075c0.025,0,0.038-0.013,0.038-0.037     c0.025,0,0.038-0.013,0.038-0.038v-0.037c0.023,0,0.036-0.012,0.036-0.037c0.024,0,0.037-0.012,0.037-0.037h0.037     c0.025-0.026,0.05-0.037,0.076-0.037V11.77l0.036-0.036v-0.038h0.037c0-0.024,0.012-0.036,0.038-0.036     c0-0.025,0.013-0.037,0.037-0.037v-0.039h0.038v-0.11c0.024,0,0.037-0.013,0.037-0.038h0.038c0.075,0,0.136,0,0.186,0v-0.038     c0.224,0,0.446,0,0.669,0h0.038c0.099,0,0.211,0,0.334,0c0.05,0,0.087,0,0.112,0c0.049,0,0.099,0,0.148,0     c0.074,0,0.136,0,0.186,0h0.037c0.273,0,0.545,0,0.817,0h0.298v-0.037h0.037v-0.038l0.037-0.037V11.25l0.038-0.038h0.075v-0.036     c0-0.025,0.013-0.051,0.037-0.076c0-0.024,0.012-0.05,0.037-0.073c0-0.025,0-0.05,0-0.076c0-0.023,0-0.049,0-0.074v-0.073     c0-0.025,0-0.05,0-0.075c0-0.024,0-0.05,0-0.074c0-0.025,0-0.05,0-0.075c0.025-0.025,0.05-0.049,0.075-0.074     c0.025,0,0.05,0,0.074,0h0.038V10.32c0.025,0,0.038-0.012,0.038-0.037c0.049-0.025,0.086-0.038,0.111-0.038     c0.571,0,1.14,0,1.711,0V9.8c-0.42,0-0.855,0-1.302,0c-0.075,0-0.161,0-0.261,0c-0.024,0-0.048,0-0.073,0V9.093     c0.073,0,0.148,0,0.223,0c0.694,0,1.387,0,2.082,0c0-0.025,0.012-0.037,0.037-0.037l0.037-0.037c0.025,0,0.038-0.013,0.038-0.038     V8.944h0.037c0.023-0.024,0.062-0.038,0.111-0.038l0.038-0.036h0.036c0-0.025,0.013-0.039,0.037-0.039h0.038     c0.173,0,0.347,0,0.521,0c0.024,0,0.049,0.013,0.074,0.039h0.037c0.025,0.024,0.05,0.036,0.076,0.036v0.038h0.037l0.037,0.075     c0,0.024,0.012,0.037,0.037,0.037v0.334c0.819,0,1.625,0,2.417,0v0.074c0.025,0,0.05,0,0.075,0v0.074c0,0.025,0,0.051,0,0.075     v0.038c0,0.025,0,0.049,0,0.074c0,0.024,0,0.051,0,0.075c0,0.025,0,0.049,0,0.074c0,0.025,0,0.049,0,0.075v0.037     c0,0.024,0,0.05,0,0.074v0.037c0,0.025,0,0.05,0,0.075v0.038c1.14,0,2.293,0,3.458,0c0-0.05,0-0.1,0-0.149     c0-0.074,0-0.148,0-0.222c0-0.075,0-0.15,0-0.224c0-0.075,0-0.136,0-0.186c0-0.074,0-0.162,0-0.261c0-0.048,0-0.111,0-0.186     c0-0.074,0-0.149,0-0.223c0-0.074,0-0.148,0-0.223c0-0.074,0-0.136,0-0.187c0-0.098,0-0.187,0-0.259c0-0.05,0-0.113,0-0.186     c0-0.1,0-0.174,0-0.224c0-0.074,0-0.148,0-0.222c-0.248,0-0.496,0-0.745,0c0,0.024-0.012,0.036-0.037,0.036L33.67,7.532h-0.037     c-0.049,0.024-0.101,0.037-0.149,0.037h-0.037c0,0.024-0.013,0.037-0.037,0.037c-0.024,0-0.038,0.013-0.038,0.038V7.68h-0.037     v0.038c-0.025,0-0.037,0.012-0.037,0.037c-0.024,0.024-0.05,0.036-0.075,0.036l-0.037,0.038c-0.026,0-0.037,0.012-0.037,0.037     c-0.05,0-0.087,0-0.112,0L33,7.904c-0.049,0-0.099,0-0.148,0c-2.157-0.026-4.314-0.039-6.47-0.039v0.039     c-0.076-0.026-0.161-0.039-0.261-0.039h-0.075c0-0.075,0-0.124,0-0.147V7.494c0-0.049,0-0.099,0-0.148V7.308     c0-0.074,0-0.148,0-0.223c0-0.05,0-0.112,0-0.185c0-0.075,0-0.137,0-0.187c0-0.05,0-0.112,0-0.187c0-0.074,0-0.148,0-0.222     c0-0.049,0-0.099,0-0.149c0-0.074,0-0.148,0-0.222c0-0.05,0-0.111,0-0.187c0-0.049,0-0.099,0-0.148c0-0.075,0-0.148,0-0.223     c0-0.075,0-0.136,0-0.187c0-0.049,0-0.111,0-0.186c0-0.073,0-0.136,0-0.186s0-0.111,0-0.186c0.149,0,0.297,0,0.446,0l0.037,0.037     c2.207,0,4.389,0.013,6.544,0.037v0.074c0.05,0,0.113,0,0.187,0v0.037h0.075l0.037,0.037c0.025,0.025,0.062,0.037,0.112,0.037     l0.074,0.039h0.037c0.05,0.024,0.099,0.037,0.148,0.037V5.04c0.026,0,0.05,0,0.076,0c0,0.025,0.012,0.038,0.037,0.038     s0.037,0.011,0.037,0.037c0.024,0,0.037,0.013,0.037,0.038h0.038c0.174,0,0.347,0,0.521,0c0-0.025,0-0.051,0-0.075     c0-0.099,0-0.175,0-0.224c0-0.074,0-0.148,0-0.223c0-0.05,0-0.124,0-0.224c0.1,0,0.187,0,0.26,0c0.025,0,0.049,0,0.075,0     c0.793,0,1.587,0,2.379,0v0.372h-0.038c0,0.074,0,0.136,0,0.187c0,0.049,0,0.099,0,0.148c0.645,0,1.289,0,1.935,0V4.779     c0.024,0,0.049,0,0.074,0V4.668c0.174,0,0.346,0,0.52,0V4.631c-0.024,0-0.049-0.012-0.073-0.037V4.111l0.036-0.038V4.036     l0.037-0.037V3.85c0.1,0.025,0.199,0.037,0.299,0.037V3.85c0-0.049,0-0.086,0-0.11c0-0.025,0-0.051,0-0.075     c0-0.025,0-0.062,0-0.111c0-0.025,0-0.051,0-0.075V3.403l0.036-0.037V3.069c0.496,0,0.992,0,1.488,0v0.187     c0.074,0,0.137,0,0.186,0v0.52c-0.025,0-0.037,0.013-0.037,0.038v0.073c0,0.025,0,0.05,0,0.075v0.038c0.099,0,0.173,0,0.223,0     v0.669c0.198,0,0.384,0,0.559,0v0.223h0.036v0.039h0.037v0.037l0.038,0.037V5.04l0.037,0.038v0.037c0.421,0,0.867,0,1.339,0     c0-0.075,0-0.148,0-0.224c0-0.024,0-0.061,0-0.111h-0.038V4.445c0.77,0,1.537,0,2.306,0c0.124,0,0.247,0,0.373,0v0.223     c0,0.049,0,0.099,0,0.148v0.074c0,0.075,0,0.137,0,0.187c0.693,0,1.388,0,2.082,0h0.037c0-0.024,0.013-0.038,0.039-0.038     c0.024,0,0.062-0.012,0.111-0.037V4.966c0.025-0.025,0.049-0.037,0.074-0.037c0.025,0,0.038-0.014,0.038-0.039     c0.049,0,0.086,0,0.111,0c0.025,0,0.063,0,0.112,0c0.024-0.024,0.061-0.037,0.111-0.037c0.05-0.024,0.1-0.037,0.149-0.037h0.075     c0.024,0,0.05-0.012,0.074-0.037h0.037l0.038-0.037c0.024,0,0.048,0,0.074,0c0.026-0.025,0.05-0.037,0.075-0.037l0.037-0.037     c0.049,0,0.112,0,0.186,0c0.025,0,0.062-0.013,0.112-0.037c0.049-0.024,0.086-0.037,0.111-0.037h0.038     c0-0.025,0.012-0.038,0.037-0.038c0.049,0,0.111,0,0.186,0V4.52h0.038c0.024-0.024,0.049-0.037,0.074-0.037l0.037-0.037     c0.025,0,0.062,0,0.112,0c0.049,0,0.098-0.012,0.148-0.038h0.038c0.049-0.025,0.11-0.038,0.187-0.038h0.037     c0.024-0.024,0.062-0.037,0.111-0.037c0.025,0,0.062-0.012,0.112-0.037h0.037c0.024-0.025,0.062-0.038,0.111-0.038     c0.075-0.024,0.125-0.037,0.149-0.037l0.037-0.038c0.05,0,0.1,0,0.149,0c0.075,0,0.136,0,0.186,0h0.037     c0.026-0.024,0.062-0.037,0.111-0.037h0.038c0.049-0.024,0.087-0.036,0.111-0.036c0.074,0,0.149-0.013,0.224-0.038V4.036h0.037     c0.024-0.024,0.049-0.037,0.074-0.037V3.961c0.075,0,0.161,0,0.261,0c0.074,0,0.136-0.012,0.186-0.037h0.037     c0.048-0.024,0.111-0.038,0.186-0.038h0.037c0.024-0.024,0.074-0.037,0.149-0.037c0.049,0,0.098,0,0.148,0     c0.075-0.024,0.148-0.036,0.223-0.036c0.074-0.025,0.136-0.038,0.185-0.038l0.037-0.036c0.025,0,0.05,0,0.075,0h0.038     c0.049,0,0.087,0,0.111,0c0.025,0,0.037-0.013,0.037-0.039l0.037-0.037V3.589h0.037V3.553c0.124,0,0.236,0,0.334,0v0.148     c1.884-0.024,3.781-0.037,5.689-0.037h0.037c0.049,0,0.099,0,0.148,0c0.126,0,0.249,0,0.373,0v0.222c0,0.025,0,0.063,0,0.112     c0,0.049,0,0.099,0,0.148c0,0.05,0,0.112,0,0.186s0,0.149,0,0.223c0,0.075,0,0.149,0,0.223s0,0.136,0,0.187     c0,0.099,0,0.186,0,0.26c0,0.049,0,0.111,0,0.187c0,0.099,0,0.173,0,0.223c0,0.074,0,0.147,0,0.223c0,0.049,0,0.123,0,0.223     c0,0.074,0,0.148,0,0.223c0,0.049,0,0.124,0,0.222c0,0.075,0,0.137,0,0.187c0,0.074,0,0.148,0,0.223s0,0.149,0,0.223     c0,0.075,0,0.136,0,0.186c0,0.099,0,0.187,0,0.26c0,0.074,0,0.136,0,0.185c0,0.1,0,0.186,0,0.261c0,0.051,0,0.11,0,0.186     c0,0.074,0,0.149,0,0.223s0,0.149,0,0.223c0,0.049,0,0.123,0,0.223c-0.124,0-0.247,0-0.373,0V8.871c-1.907,0-3.816,0-5.726,0     H54.94c-0.174,0-0.36,0-0.558,0c-0.075-0.025-0.149-0.039-0.224-0.039c-0.024,0-0.037-0.012-0.037-0.037     c-0.049-0.024-0.111-0.037-0.185-0.037c-0.025,0-0.05,0-0.075,0c-0.073,0-0.136-0.013-0.187-0.038V8.684     c-0.024-0.025-0.061-0.038-0.11-0.038c-0.05-0.024-0.099-0.036-0.149-0.036l-0.037-0.038c-0.075-0.025-0.148-0.037-0.223-0.037     l-0.074-0.038c-0.026,0-0.05-0.012-0.074-0.037c-0.051-0.024-0.1-0.037-0.15-0.037c-0.049,0-0.098,0-0.149,0     c-0.024-0.025-0.061-0.038-0.11-0.038c-0.025,0-0.062-0.013-0.112-0.038c-0.05-0.025-0.086-0.037-0.111-0.037     c-0.049-0.025-0.1-0.037-0.149-0.037s-0.098-0.012-0.148-0.037V8.201c-0.05-0.025-0.087-0.039-0.111-0.039     c-0.05-0.024-0.112-0.036-0.186-0.036c-0.049,0-0.099-0.013-0.148-0.037c-0.051-0.025-0.087-0.038-0.112-0.038     c-0.074,0-0.136,0-0.185,0c-0.026,0-0.076-0.012-0.149-0.037c-0.076-0.025-0.149-0.039-0.223-0.039     C50.937,7.952,50.898,7.94,50.85,7.94c-0.05-0.024-0.099-0.036-0.149-0.036c-0.051,0-0.086-0.014-0.112-0.039     c-0.049-0.024-0.086-0.037-0.111-0.037H50.44c-0.049-0.025-0.098-0.038-0.148-0.038V7.755c-0.025,0-0.05,0-0.076,0V7.718     c-0.024,0-0.049,0-0.073,0c-0.05-0.025-0.087-0.038-0.112-0.038c-0.049,0-0.085-0.012-0.111-0.037     c-0.05-0.024-0.099-0.038-0.149-0.038c-0.05-0.025-0.099-0.037-0.148-0.037c-0.049-0.026-0.111-0.037-0.186-0.037     c-0.918,0-1.835,0-2.752,0v0.037c-0.049,0-0.099,0-0.147,0c0,0.074,0,0.124,0,0.149c0,0.073,0,0.147,0,0.222     c0.024,0.075,0.037,0.149,0.037,0.222c0,0.076,0,0.15,0,0.225c0,0.05,0,0.124,0,0.224c0,0.074,0,0.135,0,0.185     c0,0.075,0,0.162,0,0.261c0,0.05,0,0.111,0,0.186c0,0.074,0,0.149,0,0.223c0,0.074,0,0.148,0,0.223     c0,0.075-0.013,0.137-0.037,0.186c0,0.1,0,0.186,0,0.26c0,0.025,0,0.05,0,0.075c4.908,0,9.816,0,14.725,0v-0.038     c0-0.025,0-0.05,0-0.075s0-0.049,0-0.074V9.985c0-0.025,0-0.05,0-0.074V9.874c0-0.024,0-0.049,0-0.074V9.725     c0-0.025,0-0.049,0-0.074V9.613c0-0.024,0-0.05,0-0.075s0-0.049,0-0.074c0-0.024,0-0.049,0-0.074l-0.037-0.037V8.758     c0.074,0,0.137,0,0.186,0V8.684c0.868,0,1.723,0,2.565,0V8.72c0.099,0,0.198,0,0.298,0c0.025,0,0.049,0.013,0.075,0.038h0.037     v0.037l0.037,0.037c0.025,0,0.05,0.013,0.073,0.039v0.036h0.039l0.038,0.038c0.049,0,0.074,0.013,0.074,0.037v0.038h0.036     c0,0.024,0.013,0.037,0.039,0.037c0.024,0,0.062,0.012,0.111,0.037V8.72c0.024,0,0.05,0,0.074,0V8.684c0.298,0,0.596,0,0.893,0     h0.037l0.037,0.036v0.038c0.025,0,0.05,0,0.074,0v0.148h0.039v0.038l0.036,0.037c0.025,0,0.037,0.012,0.037,0.038v0.074h0.037     v0.074h0.037v0.075c0.025,0,0.039,0.012,0.039,0.037v0.075h0.036v0.037c0,0.025,0.013,0.037,0.037,0.037v0.037h0.037v0.112     c0.025,0,0.038,0.013,0.038,0.037v0.149L66.356,9.8v0.409c0.992,0,1.996,0,3.012,0c0.024-0.025,0.049-0.038,0.075-0.038     c0.024,0,0.061,0.012,0.111,0.038h0.037c2.182,0,4.375,0,6.583,0v0.26c0.173,0.024,0.334,0.037,0.483,0.037v0.335     c-0.124,0-0.261,0-0.41,0v0.223c0,0.025,0.013,0.037,0.038,0.037c0.074,0,0.161,0,0.26,0v0.112h0.036v0.371     c-0.024,0-0.049,0-0.073,0c0,0.025,0,0.051,0,0.076c0,0.049,0,0.11,0,0.186c0,0.049,0,0.086,0,0.111c0,0.05,0,0.111,0,0.186     c0,0.05,0,0.1,0,0.148c0,0.05,0,0.1,0,0.149c0,0.074,0,0.136,0,0.186c0,0.05,0,0.099,0,0.148c0,0.051,0,0.113,0,0.187     c0,0.025,0,0.075,0,0.149c0,0.05,0,0.112,0,0.187c0,0.024,0,0.062,0,0.111c0,0.075,0,0.137,0,0.186c0,0.049,0,0.088,0,0.111     c3.049,0,6.086,0,9.111,0c0-0.023,0-0.05,0-0.074c0-0.049,0-0.099,0-0.148c0-0.05,0-0.1,0-0.15c0.023,0,0.049,0,0.074,0     c0.148,0,0.297,0,0.447,0v0.186c0,0.05,0,0.087,0,0.112c0.024,0,0.062,0,0.111,0h0.038c0.198,0,0.396,0,0.593,0v-0.298     c0.075,0,0.149,0,0.224,0v0.075l0.037,0.075v0.036l0.111,0.112c0.025,0,0.038,0.012,0.038,0.037c0.024-0.025,0.049-0.025,0.074,0     c0-0.049,0-0.086,0-0.111c0-0.049,0-0.111,0-0.186c0-0.025,0-0.049,0-0.074c0.075,0,0.137,0,0.187,0v0.036     c0.049,0,0.098,0,0.148,0v0.075c0.024,0,0.037,0.013,0.037,0.038v0.223c1.612,0,3.212,0,4.797,0v-0.223c0.149,0,0.285,0,0.409,0     v0.223c1.314,0,2.627,0,3.942,0v0.187c0,0.025,0,0.049,0,0.075c0,0.024,0,0.049,0,0.074v0.037c0,0.05,0,0.087,0,0.111     C96.885,14.176,96.885,14.201,96.885,14.225z M63.306,10.209c0.496,0,1.004,0,1.525,0V9.985c-0.521,0-1.03,0-1.525,0V10.209z      M43.895,5.486l0.038,0.037V5.486H43.895z M39.992,7.755c-0.274,0-0.558,0-0.856,0V7.494c-0.621,0-1.253,0-1.896,0v0.038h-0.076     v0.037c0,0.074,0,0.149,0,0.222c0,0.075,0,0.149,0,0.225c0,0.049,0,0.123,0,0.223c0,0.074,0.013,0.136,0.038,0.187     c0,0.073,0,0.148,0,0.222c-0.024,0.074-0.038,0.149-0.038,0.224c0,0.074,0,0.148,0,0.223c0.026,0,0.051,0,0.076,0     c2.229,0.025,4.461,0.037,6.693,0.037c0-0.024,0-0.05,0-0.074c0-0.099,0-0.186,0-0.261c0-0.05,0-0.111,0-0.185     c0-0.1,0-0.174,0-0.224c0-0.075,0-0.149,0-0.225c0-0.073,0-0.147,0-0.222c0-0.075,0-0.149,0-0.222c0-0.05,0-0.112,0-0.186     c-0.297-0.025-0.595-0.038-0.893-0.038h-0.111c-0.148,0-0.297,0-0.447,0v0.261c-0.322,0-0.657,0-1.004,0v0.297     c-0.471-0.025-0.967-0.037-1.486-0.037V7.755z M33.372,19.021v0.149h-0.037v0.26c-0.025,0.025-0.05,0.038-0.075,0.038     c0,0.023-0.012,0.035-0.037,0.035v0.039c0,0.024,0,0.062,0,0.111c0,0.024,0,0.05,0,0.074c0,0.05,0,0.088,0,0.112     c0,0.05,0,0.099,0,0.148c0,0.024,0,0.062,0,0.111c0,0.025,0,0.062,0,0.112c0,0.025,0,0.062,0,0.111c0,0.024,0,0.049,0,0.074     c0,0.05,0,0.099,0,0.148c0,0.025,0,0.063,0,0.113c0,0.024,0,0.049,0,0.074c0,0.049,0,0.087,0,0.112c0,0.024,0,0.049,0,0.074     h0.037c0,0.024,0.014,0.037,0.038,0.037v0.111l0.074,0.076v0.074l0.038,0.036c0.024,0,0.037,0.012,0.037,0.038     c0.025,0,0.037,0.012,0.037,0.036l0.036,0.038c0.025,0.025,0.051,0.037,0.075,0.037h0.038v0.037l0.037,0.038     c0.024,0,0.049,0.013,0.073,0.036c0.026,0.026,0.05,0.038,0.076,0.038c0.024,0.025,0.049,0.037,0.074,0.037     c0.05,0,0.099,0.013,0.148,0.038c1.017,0,2.057,0,3.124,0c0.026-0.025,0.051-0.038,0.076-0.038c0.049,0,0.098-0.012,0.148-0.037     c0.024-0.025,0.061-0.038,0.111-0.038v-0.074c0.025-0.025,0.05-0.037,0.075-0.037h0.038V21.29h0.036v-0.038l0.075-0.073v-0.037     c0.025-0.025,0.05-0.037,0.075-0.037v-0.039h0.036c0-0.024,0-0.049,0-0.073c0-0.025,0-0.05,0-0.075c0-0.025,0-0.062,0-0.111     c0-0.025,0-0.05,0-0.075v-0.037c0-0.05,0-0.087,0-0.112c0-0.025,0-0.051,0-0.075c0-0.05,0-0.086,0-0.111V20.36     c0-0.024,0-0.061,0-0.111c0-0.024,0-0.05,0-0.075c0-0.024,0-0.049,0-0.074c0-0.049,0-0.087,0-0.111v-0.038     c0-0.025,0-0.061,0-0.111c0-0.024,0-0.049,0-0.076c0-0.025,0-0.061,0-0.11l-0.036-0.037v-0.298c-0.025,0-0.037-0.012-0.037-0.037     c-0.025,0-0.038-0.012-0.038-0.037h-0.038l-0.037-0.038v-0.074c0-0.025-0.013-0.037-0.036-0.037v-0.075l-0.075-0.074H37.5     c-0.024,0-0.05,0-0.074,0h-0.037c-0.497,0-1.004,0-1.525,0h-0.038v0.037c-0.024,0-0.037,0.012-0.037,0.037h-0.038l-0.036,0.038     c-0.025,0-0.038,0.012-0.038,0.037c-0.024,0-0.037,0.012-0.037,0.037h-0.037c-0.026,0-0.05,0.013-0.075,0.038     c-0.025,0-0.038,0.011-0.038,0.037c-0.024,0.024-0.049,0.038-0.073,0.038l-0.039,0.037c-0.024,0-0.037,0.012-0.037,0.037h-0.038     v0.038c-0.024,0-0.037,0.012-0.037,0.037h-0.037v0.037l-0.073,0.112c-0.026,0-0.039,0.012-0.039,0.037h-0.036l-0.074,0.074     c-0.024,0-0.049,0.011-0.075,0.036v0.038l-0.038,0.037v0.039l-0.037,0.037v0.037l-0.074,0.074v0.038l-0.037,0.038V20.1     l-0.038,0.037v0.037l-0.036,0.039v0.111c-0.025,0.024-0.051,0.037-0.075,0.037v0.149c0.024,0,0.037,0.013,0.037,0.037     c0.024,0,0.038,0.013,0.038,0.038v0.223l0.036,0.037v0.222h0.038v0.076c0.025,0,0.037,0.012,0.037,0.037v0.037     c0,0.024,0.012,0.036,0.038,0.036c0.024,0,0.037,0.012,0.037,0.038v0.186c-0.049,0-0.086,0-0.111,0c-0.025,0-0.062,0-0.111,0     c-0.025,0-0.062,0-0.111,0l-0.038-0.038v-0.037h-0.111v-0.037h-0.038l-0.074-0.074v-0.074l-0.038-0.037v-0.074H34.19v-0.039     c-0.023,0-0.037-0.012-0.037-0.037v-0.074l-0.037-0.037V20.77h-0.038v-0.261l-0.037-0.037V20.36h-0.037v-0.037     c0-0.024,0-0.049,0-0.075v-0.037c0-0.025,0-0.05,0-0.075v-0.223c0-0.024,0-0.049,0-0.074v-0.037c0-0.026,0-0.051,0-0.076v-0.074     c0-0.025,0-0.05,0-0.074v-0.076c0-0.024,0-0.048,0-0.073v-0.037c0-0.025,0-0.05,0-0.075v-0.074l0.037-0.038v-0.26     c-0.099,0-0.198,0-0.298,0v0.037c-0.073,0-0.172,0-0.296,0H33.41v0.037H33.372z M22.142,11.808c0-0.026,0.014-0.039,0.039-0.039     v-0.036h-0.039V11.808z M3.512,17.161c0,0.052,0,0.125,0,0.224c0,0.074,0,0.136,0,0.186c0,0.075,0,0.149,0,0.223     c0,0.074,0,0.149,0,0.224s0,0.148,0,0.223s0,0.15,0,0.223c0,0.075,0,0.138,0,0.187c0,0.098,0,0.186,0,0.26     c0,0.05,0,0.112,0,0.187c0,0.074,0,0.148,0,0.223c0,0.075,0,0.15,0,0.224c0,0.074,0,0.147,0,0.222c0,0.076,0,0.149,0,0.224     c0,0.024,0,0.062,0,0.111c0.697,0,1.403,0,2.119,0c0-0.025,0-0.049,0-0.074v-0.038c0-0.025,0-0.05,0-0.075v-0.037     c0.076,0,0.149,0,0.224,0V19.84H5.818v-0.707c0-0.025,0.012-0.037,0.038-0.037c0-0.075,0-0.149,0-0.224c0-0.074,0-0.149,0-0.223     v-0.149c0-0.024,0-0.049,0-0.075c0-0.074,0-0.136,0-0.186c0-0.074,0-0.161,0-0.261c0-0.049,0-0.111,0-0.186     c0-0.074,0-0.148,0-0.223s0-0.149,0-0.223c0-0.074,0-0.135,0-0.187c0-0.049,0-0.098,0-0.147c-0.299,0-0.608,0-0.93,0     c-0.049,0-0.124,0-0.223,0c-0.397,0-0.793,0-1.19,0C3.512,17.063,3.512,17.112,3.512,17.161z M14.705,19.84     c0.024,0,0.049,0,0.074,0c0-0.024-0.012-0.037-0.038-0.037L14.705,19.84z" /></g></g></g></symbol>
 +<symbol id="kill-headshot" viewBox="0 0 32 32" preserveAspectRatio="xMidYMid meet"><rect x="28.437" y="10.648" fill="currentColor" width="3.149" height="0.861"/><rect x="27.524" y="8.531" transform="matrix(0.7026 -0.7116 0.7116 0.7026 2.1814 23.1408)" fill="currentColor" width="2.5" height="0.859"/><rect x="28.611" y="12.046" transform="matrix(0.7032 -0.711 0.711 0.7032 -0.8341 24.5945)" fill="currentColor" width="0.86" height="2.501"/><rect x="26.869" y="13.128" transform="matrix(0.9028 -0.43 0.43 0.9028 -3.3506 13.0957)" fill="currentColor" width="0.86" height="1.667"/><rect x="26.401" y="7.718" transform="matrix(0.5382 -0.8428 0.8428 0.5382 5.7095 26.7163)" fill="currentColor" width="1.667" height="0.86"/><path fill="currentColor" d="M27.299,10.939l-2.667-1.046l-7.114,0.018c-0.267-0.822-1.557-2.424-1.92-2.813     c-0.364-0.387-1.284-1.21-2.375-1.742c-1.09-0.534-2.592-0.97-4.044-1.065C7.727,4.196,6.467,4.484,5.571,4.798     C4.674,5.113,3.368,5.839,2.325,7.001c-1.042,1.163-1.671,3.368-1.671,5.887c0,1.769,1.454,5.959,1.345,7.666l-0.292,2.761     c-0.218,0.945-0.289,2.145-0.289,2.145c0.447,0.532,1.925,2.204,3.475,3.366c1.551,1.162,3.658,2.76,5.693,2.737     c2.034-0.023,2.494-0.436,3.365-0.896c0.872-0.461,1.042-0.824,1.17-1.164c0.127-0.339-0.103-0.774-0.249-1.234     c-0.144-0.461,0.024-0.872,0.249-1.042c0.223-0.169,0.574-0.533,0.914-0.823c0.339-0.292,0.702-1.042,0.896-1.599     c0.193-0.558,0.557-2.108,0.774-2.642c0.218-0.532,0.823-1.912,0.993-2.398c0.17-0.484,0.146-1.622-0.072-2.249     c-0.218-0.627-0.218-1.213-0.146-1.966c0.073-0.751,0.508-0.994,0.508-2.378c0-0.31-0.104-0.683-0.304-1.057l5.978-0.026     L27.299,10.939z M8.491,13.291l-1.089,1.236l-1.332-0.97l-0.921,0.631l-0.582-1.696L3.89,12.445l0.073-1.066L2.34,10.893v-0.072     l1.283-0.751L3.212,8.714h1.694l0.243-1.26l0.993,0.437L6.917,6.8l0.485,1.042L8.88,7.527l0.314,1.284l1.891,1.283l-0.944,1.066     l0.944,0.993l-1.43,0.266l-0.12,1.188L8.491,13.291z M12.134,16.448c-0.724-0.062-1.574-0.509-1.84-0.896     c-0.267-0.387-0.363-1.018,0-1.308c0.363-0.29,1.138-0.896,2.325-0.774c1.188,0.121,1.938,0.881,1.889,1.481     c-0.048,0.601-0.461,0.988-0.896,1.183C13.175,16.326,12.422,16.473,12.134,16.448z M17.125,23.06c0,0-0.112,0.294-0.291,0.436     c-0.483,0.388-0.558,0.437-0.848,0.461c-0.291,0.024-0.8,0-1.09,0s-0.727-0.218-1.065-0.389c-0.339-0.169-0.823-0.678-0.921-0.75     c-0.097-0.073-0.351-0.416-0.169-0.557c0.287-0.224,0.727-0.606,1.066-0.679c0.338-0.073,0.762-0.193,1.313-0.193     c0.552,0,1.35-0.049,1.641,0.096c0.291,0.146,0.581,0.484,0.581,0.655C17.342,22.311,17.125,23.06,17.125,23.06z M18.602,14.487     c0.068,0.252-0.28,0.704-0.34,0.969c-0.097,0.436,0.024,0.703,0,0.992c-0.023,0.291-0.217,0.412-0.217,0.412     s-0.218-0.097-0.534-0.218c-0.315-0.121-0.75-0.483-0.75-0.775c0-0.291,0.024-0.702,0.315-0.969c0.291-0.266,0.8-0.604,1.14-0.63     C18.554,14.244,18.516,14.171,18.602,14.487z"/></symbol>
++
++<!-- Additional CS2 death-notice artwork from the same pinned Valve asset archive. -->
++<symbol id="kill-blind_kill" viewBox="0 0 32.074 32.074" preserveAspectRatio="xMidYMid meet"><g id="kill-blind_kill-Layer_2"><path fill="currentColor" d="M24.653,20.562c3.162-2.137,4.701-4.76,4.701-4.76s-4.11-7.656-13.544-7.656   c-1.136,0-2.206,0.131-3.208,0.358l2.968,2.973c0.089-0.006,0.178-0.008,0.269-0.008c2.337,0,4.239,1.902,4.239,4.239   c0,0.104-0.004,0.207-0.011,0.309l1.686,1.681c0.211-0.625,0.325-1.294,0.325-1.99c0-2.104-1.045-3.961-2.64-5.091   c4.001,1.063,6.428,3.69,7.502,5.141c-0.697,0.879-1.926,2.203-3.697,3.333L24.653,20.562z M15.689,19.943   c-2.196-0.076-3.973-1.831-4.085-4.019c-0.004-0.072-0.006-0.145-0.006-0.217l-1.776-1.659c-0.146,0.528-0.224,1.084-0.224,1.659   c0,2.046,0.989,3.856,2.51,4.993c-3.536-1.093-6.071-3.513-7.314-4.927c0.732-0.869,1.927-2.111,3.537-3.207l-1.43-1.46   c-3.027,2.154-4.637,4.695-4.637,4.695s4.986,7.467,13.544,7.467c1.061,0,2.059-0.1,2.992-0.277   C18.802,22.991,15.739,19.945,15.689,19.943z" /><g><rect x="13.776" y="-0.676" transform="matrix(0.707 -0.7072 0.7072 0.707 -6.5109 15.6986)" fill="currentColor" width="3.827" height="32.765" /></g></g></symbol>
++<symbol id="kill-domination" viewBox="0 0 32 32" preserveAspectRatio="xMidYMid meet"><g id="kill-domination-Layer_2"><path fill="currentColor" d="M19.939,2.104c-2.592-0.738-5.217-0.703-7.647-0.059c-0.011,0.003-0.021,0.007-0.032,0.01   c-0.438,0.117-0.867,0.254-1.289,0.411c-0.033,0.013-0.064,0.021-0.099,0.031c-0.056,0.022-0.108,0.047-0.165,0.067   c-0.251,0.102-0.502,0.201-0.746,0.314C9.837,2.938,9.721,3,9.6,3.061c-0.506,0.25-0.996,0.524-1.468,0.834   c-0.019,0.01-0.036,0.021-0.055,0.03C5.566,5.57,3.629,8.023,2.461,10.986c-0.885,2.246-0.873,4.306-0.873,4.306   c-0.181,4.422,1.723,8.821,5.196,11.924l0.04-0.052c3.85,3.146,9.207,4.236,14.197,2.361c1.135-0.426,2.172-0.992,3.125-1.652   c0.041-0.025,0.078-0.055,0.117-0.081c0.271-0.19,0.534-0.385,0.788-0.591c0.251-0.202,0.497-0.412,0.733-0.631   c0.08-0.074,0.154-0.15,0.232-0.228c1.77-1.7,3.129-3.87,3.851-6.403C32.053,12.273,27.607,4.287,19.939,2.104z M22.154,17.327   h5.154c-0.221,1.868-0.89,3.655-1.951,5.194c-0.084,0.117-0.168,0.232-0.256,0.347c-0.158,0.211-0.313,0.421-0.486,0.621   c-0.281,0.321-0.576,0.632-0.891,0.918c-0.063,0.059-0.134,0.112-0.199,0.17c-0.338,0.295-0.688,0.575-1.057,0.828   c-0.015,0.011-0.027,0.021-0.044,0.03c-1.276,0.865-2.722,1.472-4.249,1.771l0.008,0.027c-0.287,0.058-0.572,0.084-0.856,0.117   v-5.105c0-0.732-0.595-1.327-1.327-1.327s-1.327,0.595-1.327,1.327v5.117c-2.34-0.271-4.552-1.242-6.315-2.807   c-1.92-1.858-3.271-4.474-3.653-7.229H9.76c0.733,0,1.327-0.595,1.327-1.327s-0.594-1.327-1.327-1.327H4.645   c0.047-0.478,0.123-0.952,0.236-1.422c0.986-3.433,3.496-6.596,6.977-7.929c0.035-0.014,0.072-0.027,0.106-0.042   c0.896-0.332,1.804-0.53,2.709-0.634v5.246c0,0.733,0.595,1.327,1.327,1.327s1.327-0.594,1.327-1.327V4.655   c4.098,0.501,7.784,3.198,9.337,7.331c0.332,0.886,0.543,1.787,0.648,2.687h-5.158c-0.732,0-1.326,0.595-1.326,1.327   S21.422,17.327,22.154,17.327z" /></g></symbol>
++<symbol id="kill-flashbang_assist" viewBox="0 0 30.875 29.661" preserveAspectRatio="xMidYMid meet"><g id="kill-flashbang_assist-Selected_Items"><g><g id="kill-flashbang_assist-Selected_Items_175_"><path fill-rule="evenodd" fill="currentColor" d="M19.97,17.462l-0.462-1.715l-1.28,1.279l-1.251-0.054l-1.278,1.278l-0.271-0.271     l-1.307,1.306l0.271,0.272l-1.36,1.36l-0.271-0.272l-1.307,1.307l0.272,0.272l-1.36,1.36l-0.272-0.272l-1.307,1.307l0.272,0.271     l-1.252,1.252l-0.463,1.769l-0.925,0.924c-0.255,0.255-0.508,0.254-0.762,0l-4.843-4.843c-0.254-0.254-0.255-0.508,0-0.763     l0.925-0.925l1.742-0.49l1.252-1.252l0.3,0.3l1.307-1.306l-0.3-0.3l1.36-1.36l0.3,0.3l1.307-1.307l-0.3-0.3l1.36-1.36l0.3,0.3     l1.306-1.307l-0.3-0.3l1.278-1.278l-0.027-1.225l1.742-1.742c0.254-0.254,0.508-0.253,0.762,0.001l0.381,0.38l1.524,0.109     L18.12,9.08c-0.381-0.49-0.39-0.916-0.028-1.278c0.235-0.236,0.472-0.31,0.708-0.219c0.146,0.036,0.354,0.19,0.626,0.463     l2.993,2.993l-1.524,6.586l-8.571,8.571l-1.905-0.652c-0.272-0.091-0.381-0.254-0.326-0.49c0.072-0.254,0.262-0.372,0.57-0.354     c0.272,0.018,0.636,0.09,1.089,0.217l0.572,0.191L19.97,17.462z" /></g></g><polygon fill="currentColor" points="30.253,22.324 26.321,22.324 26.321,18.232 23.711,18.232 23.711,22.324 19.78,22.324    19.78,24.934 23.711,24.934 23.711,29.027 26.321,29.027 26.321,24.934 30.253,24.934  " /></g></symbol>
++<symbol id="kill-inairkill" viewBox="0 0 32.074 32.074" preserveAspectRatio="xMidYMid meet"><g transform="matrix( 1, 0, 0, 1, 0,0) "><g><path id="kill-inairkill-Layer0_0_1_STROKES" fill="currentColor" stroke="#000000" stroke-linecap="round" d="M27.009,28.318    c0.593-0.221,0.552-0.617-0.116-1.191c-1.334-1.139-1.866-2.197-1.596-3.182c0.132-0.486,0.598-1.117,1.397-1.893    c0.466-0.449,1.249-1.172,2.354-2.166c0.938-0.922,1.599-1.76,1.972-2.514c0.492-0.982,0.583-1.945,0.272-2.889    c-0.56-1.712-2.405-2.707-5.535-2.982c-0.848-0.078-2.233-0.124-4.157-0.135c-1.821-0.015-3.148-0.068-3.979-0.16    c-2.416-0.272-4.836-0.894-7.258-1.867C7.938,8.367,6.071,7.325,4.763,6.212C3.452,5.1,2.067,3.536,0.61,1.521    c-0.185,5.724,2.195,9.879,7.139,12.468c-2.309,0.238-4.547-0.446-6.719-2.053c1.658,4.485,5.049,6.988,10.169,7.512    c-1.405,1.018-3.315,1.168-5.726,0.449c2.223,2.84,6.178,4.176,11.864,4.004c-1.101,0.969-2.47,1.529-4.104,1.678    c2.391,1.627,5.613,2.031,9.664,1.215C24.326,27.83,25.695,28.34,27.009,28.318z" /></g></g></symbol>
++<symbol id="kill-noscope" viewBox="0 0 32.074 32.074" preserveAspectRatio="xMidYMid meet"><g id="kill-noscope-Layer_2"><g><path fill="currentColor" d="M27.366,15.763c-0.083,1.883-0.603,3.655-1.495,5.194l0.726,0.735c1.144-1.875,1.803-4.077,1.803-6.429    c0-6.829-5.557-12.385-12.386-12.385c-2.343,0-4.535,0.654-6.406,1.788l0.73,0.73c1.535-0.886,3.3-1.402,5.176-1.485l1-0.008    c5.879,0.257,10.603,4.982,10.86,10.859L27.366,15.763z" /><polygon fill="currentColor" points="26.406,15.763 20.7,15.763 19.69,14.763 26.395,14.763   " /><polygon fill="currentColor" points="16.514,4.874 16.514,11.549 15.514,10.598 15.514,4.874   " /><polygon fill="currentColor" points="5.611,15.763 12.443,15.763 11.448,14.763 5.622,14.763   " /><path fill="currentColor" d="M16.514,26.615c1.907-0.084,3.699-0.616,5.252-1.529l0.728,0.728c-1.886,1.163-4.106,1.834-6.48,1.834    c-6.829,0-12.386-5.557-12.386-12.386c0-2.371,0.67-4.589,1.83-6.474L6.173,9.54c-0.903,1.546-1.429,3.328-1.512,5.223l-0.008,1    c0.257,5.879,4.982,10.603,10.86,10.86L16.514,26.615z" /><polygon fill="currentColor" points="16.514,25.647 16.514,19.806 15.514,18.841 15.514,25.647   " /></g><g><rect x="14.022" y="-1.261" transform="matrix(0.707 -0.7072 0.7072 0.707 -6.0247 15.7014)" fill="currentColor" width="3.827" height="32.765" /></g></g></symbol>
++<symbol id="kill-penetrate" viewBox="0 0 32 32" preserveAspectRatio="xMidYMid meet"><g id="kill-penetrate-Layer_2"><path fill="currentColor" d="M2.416,3.535v24.786l11.387,2.847V0.604L2.416,3.535z M7.73,15.129c-1.271,0-2.302-1.855-2.302-4.144   c0-2.289,1.031-4.144,2.302-4.144c1.271,0,2.301,1.855,2.301,4.144C10.031,13.273,9,15.129,7.73,15.129z" /><g><rect x="27.349" y="10.765" fill="currentColor" width="2.591" height="0.709" /><rect x="26.598" y="9.023" transform="matrix(0.7026 -0.7116 0.7116 0.7026 1.5438 22.4478)" fill="currentColor" width="2.057" height="0.707" /><rect x="27.492" y="11.916" transform="matrix(0.7032 -0.711 0.711 0.7032 -0.9388 23.6404)" fill="currentColor" width="0.707" height="2.058" /><rect x="26.058" y="12.806" transform="matrix(0.9028 -0.43 0.43 0.9028 -3.2349 12.6689)" fill="currentColor" width="0.708" height="1.371" /><rect x="25.674" y="8.355" transform="matrix(0.5382 -0.8428 0.8428 0.5382 4.8332 26.2376)" fill="currentColor" width="1.371" height="0.707" /><path fill="currentColor" d="M16.362,12.138l7.997,0.004l2.054-1.137l-2.164-1.042h-7.887V12.138z" /></g></g></symbol>
++<symbol id="kill-revenge" viewBox="0 0 32 32" preserveAspectRatio="xMidYMid meet"><g id="kill-revenge-Layer_2"><polygon opacity="0.4" fill="currentColor" points="24.17,13.083 24.17,8.385 19.707,9.452 17.694,6.609 14.86,8.432 10.547,6.293    9.18,10.478 4.785,11.346 6.6,14.216 2.258,10.557 8.416,9.609 8.811,3.135 14.86,6.846 18.737,2.819 20.173,8.346 26.102,5.583    25.541,12.426 30.05,14.044 26.339,16.399 28.077,14.216  " /><g><g><path fill="currentColor" d="M22.953,30.499c-2.883,0-5.766,0-8.646,0c-0.016-0.269,0.052-0.532,0.032-0.799     c-0.015-0.201,0.021-0.399,0.039-0.597c0.016-0.192,0.008-0.396,0.106-0.579c0.034-0.062,0.047-0.151,0.034-0.222     c-0.054-0.313-0.105-0.628-0.187-0.935c-0.089-0.343-0.188-0.69-0.369-0.999c-0.138-0.232-0.346-0.413-0.535-0.6     c-0.951-0.951-1.875-1.93-2.878-2.828c-0.276-0.247-0.535-0.511-0.802-0.768c-0.046-0.043-0.093-0.081-0.142-0.119     c-0.122-0.093-0.223-0.196-0.199-0.382c0.029-0.231,0.063-0.462,0.111-0.689c0.092-0.427,0.177-0.851,0.177-1.293     c0.001-0.917-0.043-1.835,0.024-2.751c0.018-0.228,0.052-0.453,0.1-0.676c0.064-0.295,0.222-0.496,0.516-0.632     c0.63-0.293,1.278-0.545,1.909-0.837c0.282-0.131,0.574-0.186,0.888-0.165c0.239,0.016,0.483,0.002,0.761,0.002     c-0.257-0.096-0.502-0.102-0.747-0.207c0.482-0.209,0.943-0.387,1.384-0.607c0.273-0.136,0.516-0.189,0.771,0.01     c0.007,0.006,0.015,0.012,0.026,0.019c0.004,0.114,0.055,0.227,0.033,0.346c-0.051,0.308-0.029,0.622-0.093,0.926     c-0.038,0.181-0.071,0.364-0.138,0.54c-0.11,0.296-0.39,0.42-0.601,0.613c-0.248,0.225-0.517,0.427-0.777,0.637     c-0.212,0.173-0.431,0.338-0.634,0.52c-0.227,0.201-0.476,0.369-0.685,0.583c0.007,0.109,0.054,0.206,0.076,0.308     c0.085,0.362,0.169,0.724,0.254,1.088c-0.047,0.045-0.033,0.103-0.036,0.158c-0.005,0.044,0.004,0.085-0.026,0.13     c-0.177,0.273-0.354,0.546-0.513,0.829c-0.053,0.092-0.158,0.172-0.127,0.344c0.578-0.471,1.132-0.926,1.681-1.375     c0.168,0.084,0.316,0.17,0.473,0.236c0.603,0.256,1.129,0.627,1.577,1.097c0.134,0.139,0.276,0.186,0.433,0.184     c0.376-0.005,0.75,0.041,1.125,0.038c0.224-0.001,0.451-0.02,0.671,0.042c0.008,0.078,0.048,0.143,0.087,0.206     c0.201,0.34,0.408,0.676,0.591,1.026c0.049,0.093,0.058,0.191,0.035,0.283c-0.045,0.202-0.057,0.409-0.083,0.614     c-0.031,0.235-0.063,0.471-0.089,0.706c-0.014,0.132-0.045,0.269-0.036,0.397c0.092,0.033,0.104-0.035,0.118-0.075     c0.157-0.431,0.311-0.863,0.464-1.295c0.079-0.23,0.188-0.46,0.214-0.698c0.044-0.452,0.036-0.91,0.068-1.364     c0.016-0.234-0.02-0.471,0.046-0.706c0.217-0.089,0.442-0.082,0.672-0.051c0.193,0.026,0.381,0.042,0.543-0.11     c0.312-0.295,0.572-0.629,0.805-0.987c0.292,0.073,0.582,0.146,0.868,0.219c0.024-0.074-0.003-0.104-0.035-0.132     c-0.181-0.155-0.361-0.312-0.546-0.462c-0.054-0.042-0.093-0.119-0.18-0.096c0.045-0.118,0.063-0.241,0.094-0.362     c0.037-0.155,0.034-0.32,0.092-0.472c0.07,0.002,0.14-0.006,0.206-0.032c0.414-0.16,0.825-0.315,1.236-0.476     c0.041-0.016,0.107-0.033,0.059-0.114c-0.062,0-0.129-0.007-0.192,0.001c-0.403,0.052-0.809,0.053-1.213,0.088     c-0.021-0.104,0.019-0.202,0.026-0.303c0.019-0.3,0.073-0.595,0.101-0.894c0.031-0.342,0.108-0.679,0.002-1.015     c0.025-0.023,0.042-0.006,0.06,0.002c0.016,0.009,0.038,0.01,0.058,0.012c0.392,0.039,0.703,0.216,0.942,0.526     c0.313,0.409,0.63,0.817,0.945,1.226c0.109,0.14,0.227,0.282,0.244,0.461c0.035,0.42,0.083,0.838,0.046,1.267     c-0.037,0.412-0.045,0.827-0.067,1.242c-0.018,0.31-0.051,0.62-0.071,0.931c-0.026,0.401-0.084,0.798-0.118,1.198     c-0.028,0.3-0.033,0.603-0.069,0.9c-0.016,0.123-0.009,0.246-0.029,0.366c-0.05,0.281-0.053,0.565-0.088,0.848     c-0.03,0.243-0.037,0.488-0.066,0.729c-0.046,0.362-0.098,0.723-0.153,1.083c-0.029,0.188-0.062,0.38-0.197,0.528     c-0.092,0.102-0.162,0.219-0.234,0.334c-0.132,0.213-0.225,0.434-0.223,0.698C22.957,28.393,22.953,29.445,22.953,30.499z" /><path opacity="0.8" fill="#D8D9D8" d="M22.953,30.499c0-1.054,0.005-2.106-0.004-3.16c-0.002-0.262,0.09-0.485,0.223-0.698     c0.072-0.116,0.143-0.232,0.234-0.335c0.134-0.149,0.168-0.339,0.197-0.528c0.055-0.36,0.107-0.72,0.153-1.082     c0.029-0.242,0.036-0.487,0.066-0.729c0.036-0.282,0.038-0.567,0.088-0.848c0.021-0.12,0.013-0.243,0.029-0.366     c0.035-0.298,0.04-0.601,0.069-0.901c0.035-0.399,0.092-0.797,0.118-1.198c0.021-0.311,0.053-0.62,0.071-0.931     c0.022-0.414,0.03-0.83,0.067-1.241c0.036-0.428-0.011-0.846-0.046-1.267c-0.017-0.178-0.135-0.32-0.244-0.46     c-0.315-0.408-0.631-0.817-0.944-1.226c-0.24-0.311-0.552-0.488-0.942-0.526c-0.02-0.001-0.042-0.003-0.059-0.012     c-0.018-0.009-0.034-0.025-0.06-0.002c0.107,0.336,0.029,0.674-0.001,1.016c-0.028,0.298-0.083,0.594-0.101,0.894     c-0.007,0.101-0.048,0.199-0.027,0.303c-0.084,0.167-0.082,0.352-0.096,0.532c-0.058,0.152-0.054,0.315-0.092,0.471     c-0.029,0.121-0.049,0.245-0.094,0.361c-0.02,0.12-0.088,0.201-0.188,0.266c-0.113,0.074-0.231,0.134-0.358,0.177     c-0.275,0.093-0.545,0.208-0.844,0.213c-0.145,0.002-0.271-0.057-0.401-0.097c-0.305-0.092-0.597-0.214-0.827-0.446     c-0.028-0.027-0.05-0.065-0.109-0.049c0.014,0.112-0.014,0.208-0.109,0.283c-0.236,0.186-0.503,0.316-0.781,0.423     c-0.023,0.009-0.051,0.009-0.079,0.007c-0.438-0.022-0.842-0.158-1.208-0.399c-0.104-0.067-0.164-0.169-0.149-0.303     c0.009-0.068,0.002-0.137,0.002-0.231c-0.213,0.181-0.441,0.153-0.646,0.119c-0.598-0.104-1.191-0.241-1.78-0.388     c-0.105-0.026-0.141-0.074-0.149-0.178c-0.011-0.169-0.019-0.343-0.081-0.512c-0.031,0.009-0.054,0.009-0.066,0.021     c-0.231,0.186-0.464,0.372-0.69,0.563c-0.049,0.041-0.107,0.08-0.118,0.155c-0.02,0.131-0.036,0.263-0.063,0.394     c-0.056,0.273-0.076,0.553-0.149,0.825c-0.084-0.363-0.167-0.727-0.253-1.088c-0.023-0.102-0.07-0.198-0.077-0.308     c0.209-0.213,0.46-0.382,0.685-0.583c0.203-0.182,0.423-0.348,0.636-0.52c0.26-0.212,0.528-0.413,0.775-0.637     c0.211-0.192,0.49-0.317,0.601-0.613c0.067-0.177,0.102-0.358,0.138-0.54c0.064-0.305,0.043-0.619,0.095-0.925     c0.02-0.119-0.031-0.231-0.035-0.346c-0.013-0.007-0.021-0.013-0.028-0.019c-0.254-0.198-0.496-0.146-0.771-0.009     c-0.439,0.219-0.9,0.398-1.383,0.606c0.245,0.105,0.49,0.111,0.747,0.207c-0.277,0-0.521,0.013-0.761-0.003     c-0.313-0.02-0.605,0.035-0.888,0.166c-0.631,0.292-1.279,0.544-1.909,0.838c-0.295,0.137-0.452,0.337-0.518,0.632     c-0.047,0.222-0.081,0.447-0.099,0.675c-0.067,0.917-0.023,1.834-0.023,2.751c-0.001,0.443-0.085,0.867-0.177,1.294     c-0.049,0.228-0.083,0.458-0.111,0.688c-0.025,0.186,0.076,0.29,0.199,0.383c0.049,0.037,0.095,0.076,0.14,0.118     c0.269,0.256,0.526,0.521,0.804,0.769c1.003,0.896,1.925,1.876,2.876,2.826c0.189,0.188,0.397,0.368,0.534,0.601     c0.183,0.309,0.282,0.655,0.371,1c0.081,0.306,0.132,0.62,0.187,0.933c0.013,0.071,0,0.159-0.034,0.223     c-0.1,0.183-0.09,0.386-0.106,0.579c-0.018,0.198-0.054,0.396-0.039,0.597c0.02,0.268-0.049,0.532-0.031,0.8     c-0.322,0-0.642,0-0.962,0c0.001-0.395-0.004-0.791,0.029-1.187c0.023-0.283,0.047-0.567,0.132-0.838     c0.025-0.083,0.035-0.166,0.02-0.241c-0.084-0.393-0.165-0.787-0.309-1.166c-0.041-0.111-0.052-0.237-0.145-0.327     c-0.261-0.255-0.503-0.531-0.76-0.788c-0.736-0.734-1.451-1.49-2.231-2.178c-0.34-0.299-0.653-0.628-0.979-0.942     c-0.023-0.022-0.041-0.045-0.065-0.065c-0.263-0.22-0.536-0.431-0.62-0.791c0-0.104,0-0.207,0-0.311     c0.023-0.007,0.029-0.024,0.029-0.046c-0.001-0.256,0.069-0.5,0.118-0.748c0.054-0.263,0.121-0.528,0.127-0.792     c0.015-0.851,0.006-1.705,0.005-2.556c0-0.042,0.007-0.088-0.011-0.122c-0.107-0.207-0.052-0.393,0.063-0.573     c0.017-0.025,0.04-0.044,0.041-0.08c0.01-0.279,0.08-0.549,0.155-0.816c0.104-0.364,0.281-0.677,0.644-0.831     c0.147-0.061,0.15-0.155,0.122-0.268c-0.063-0.275-0.137-0.547-0.204-0.821c-0.045-0.189-0.102-0.381-0.057-0.573     c0.108-0.45,0.28-0.875,0.56-1.246c0.147-0.193,0.285-0.4,0.492-0.541c0.243-0.166,0.529-0.207,0.806-0.278     c0.285-0.073,0.576-0.112,0.866-0.149c0.196-0.026,0.411-0.031,0.574,0.093c0.112,0.086,0.221,0.188,0.324,0.291     c0.108,0.11,0.126,0.107,0.215-0.028c0.133-0.207,0.3-0.374,0.554-0.421c0.213-0.039,0.432-0.055,0.645-0.1     c0.127-0.026,0.26,0.003,0.38-0.058c0.165,0,0.332,0,0.496,0c0.006,0.008,0.012,0.023,0.017,0.023     c0.272-0.001,0.468,0.16,0.639,0.341c0.293,0.316,0.544,0.665,0.745,1.047c0.03,0.06,0.057,0.124,0.146,0.105     c0.216-0.046,0.434-0.093,0.65-0.136c0.209-0.041,0.42-0.098,0.628,0c0.152,0.072,0.281,0.175,0.413,0.281     c0.26,0.208,0.509,0.428,0.716,0.689c0.115,0.146,0.229,0.267,0.465,0.196c0.339-0.103,0.692-0.156,1.055-0.134     c0.124,0.007,0.227,0.048,0.313,0.132c0.031,0.028,0.058,0.06,0.09,0.083c0.309,0.21,0.587,0.451,0.809,0.751     c0.042,0.054,0.105,0.072,0.169,0.093c0.162,0.05,0.332,0.079,0.487,0.157c0.261,0.135,0.42,0.372,0.602,0.583     c0.312,0.367,0.595,0.757,0.896,1.134c0.196,0.249,0.345,0.513,0.38,0.841c0.01,0.104-0.022,0.224,0.051,0.32     c0,0.568,0,1.137,0,1.704c-0.041,0.015-0.029,0.05-0.03,0.078c-0.008,0.2-0.013,0.398-0.025,0.598     c-0.025,0.376-0.065,0.75-0.097,1.127c-0.036,0.446-0.079,0.892-0.124,1.336c-0.031,0.329-0.059,0.658-0.093,0.987     c-0.036,0.378-0.082,0.756-0.124,1.136c-0.049,0.458-0.113,0.916-0.189,1.369c-0.072,0.431-0.17,0.849-0.501,1.173     c-0.092,0.089-0.123,0.209-0.122,0.348c0.006,1.042,0.003,2.085,0.003,3.128C23.201,30.499,23.078,30.499,22.953,30.499z      M16.719,13.374c0.029,0.107-0.027,0.19-0.026,0.285c0.006,1.664-0.019,3.33,0.03,4.995c0,0.005,0,0.011,0,0.015     c-0.002,0.057,0.019,0.088,0.07,0.121c0.182,0.112,0.378,0.191,0.579,0.256c0.25,0.081,0.501,0.137,0.749-0.001     c0.162-0.09,0.323-0.184,0.486-0.277c0.023-0.34,0.057-0.68,0.065-1.022c0.01-0.241,0.034-0.48,0.045-0.721     c0.007-0.167,0.001-0.338,0.023-0.504c0.054-0.405,0.06-0.814,0.085-1.22c0.016-0.26,0.058-0.521,0.036-0.783     c-0.003-0.032,0.021-0.061,0.021-0.087c0-0.159,0.042-0.313-0.077-0.467c-0.226-0.291-0.524-0.501-0.79-0.745     c-0.075-0.068-0.165-0.089-0.28-0.058c-0.189,0.053-0.388,0.067-0.579,0.111C17.016,13.301,16.869,13.309,16.719,13.374z      M19.768,14.442c-0.176,0.476-0.221,0.969-0.283,1.458c-0.026,0.206-0.046,0.414-0.073,0.62c-0.03,0.247-0.06,0.493-0.08,0.74     c-0.021,0.285-0.047,0.57-0.075,0.853c-0.019,0.179,0.04,0.272,0.167,0.363c0.207,0.147,0.446,0.209,0.683,0.274     c0.068,0.019,0.13,0.073,0.213,0.035c0.219-0.103,0.449-0.17,0.683-0.232c0.062-0.017,0.107-0.045,0.122-0.113     c0.019-0.084,0.051-0.165,0.061-0.25c0.047-0.361,0.114-0.719,0.164-1.079c0.056-0.386,0.099-0.773,0.155-1.158     c0.02-0.141,0.016-0.283,0.047-0.424c0.031-0.144,0.022-0.294-0.081-0.436c-0.22-0.302-0.505-0.527-0.804-0.74     c-0.057-0.04-0.118-0.039-0.188-0.023C20.251,14.385,20.029,14.466,19.768,14.442z M14.165,17.94     c0.639,0.134,1.269,0.327,1.929,0.385c0.005-0.042,0.009-0.057,0.01-0.071c0.012-0.897-0.017-1.793,0.029-2.69     c0.025-0.508-0.044-1.017-0.03-1.526c0.011-0.356,0-0.713,0.002-1.07c0.001-0.074-0.013-0.139-0.052-0.203     c-0.174-0.298-0.386-0.569-0.613-0.828c-0.081-0.091-0.18-0.133-0.311-0.13c-0.32,0.009-0.633,0.086-0.955,0.103     c-0.1,0.006-0.191,0.059-0.253,0.147c-0.139,0.192-0.279,0.385-0.422,0.574c-0.024,0.033-0.035,0.065-0.027,0.099     c0.069,0.317,0.084,0.643,0.135,0.961c0.025,0.01,0.049,0.009,0.074-0.002c0.272-0.12,0.542-0.247,0.816-0.359     c0.119-0.048,0.228-0.125,0.369-0.129c0.296-0.007,0.521,0.144,0.745,0.301c0.109,0.078,0.172,0.177,0.191,0.324     c0.03,0.247,0.01,0.487,0,0.732c-0.021,0.367-0.078,0.726-0.165,1.081c-0.052,0.206-0.127,0.418-0.286,0.557     c-0.402,0.349-0.824,0.675-1.239,1.009c-0.037,0.029-0.062,0.055-0.048,0.102C14.118,17.511,14.099,17.728,14.165,17.94z      M13.137,13.915c-0.004-0.196-0.041-0.364-0.071-0.532c-0.047-0.252-0.074-0.51-0.187-0.745c-0.099-0.209-0.293-0.34-0.438-0.513     c-0.087-0.105-0.191-0.116-0.302-0.095c-0.367,0.071-0.729,0.148-1.092,0.238c-0.08,0.02-0.132,0.057-0.174,0.11     c-0.229,0.291-0.44,0.594-0.561,0.947c-0.053,0.151-0.091,0.305-0.04,0.474c0.082,0.264,0.138,0.536,0.209,0.804     c0.034,0.133,0.046,0.275,0.117,0.404C11.439,14.605,12.301,14.281,13.137,13.915z" /><path fill="#8C8C8C" d="M12.763,19.405c0.071-0.272,0.093-0.552,0.147-0.825c0.027-0.131,0.045-0.262,0.063-0.394     c0.011-0.075,0.07-0.115,0.119-0.155c0.227-0.19,0.459-0.377,0.69-0.563c0.013-0.012,0.035-0.012,0.066-0.021     c0.062,0.169,0.068,0.342,0.08,0.512c0.009,0.104,0.044,0.151,0.15,0.178c0.589,0.147,1.181,0.284,1.78,0.388     c0.205,0.035,0.434,0.063,0.646-0.119c0,0.094,0.007,0.163-0.001,0.231c-0.013,0.133,0.046,0.236,0.148,0.303     c0.367,0.241,0.77,0.377,1.21,0.399c0.024,0.001,0.055,0.002,0.078-0.007c0.277-0.107,0.545-0.237,0.78-0.423     c0.098-0.075,0.124-0.171,0.111-0.283c0.058-0.017,0.077,0.021,0.107,0.049c0.231,0.232,0.522,0.354,0.827,0.446     c0.133,0.04,0.257,0.1,0.402,0.097c0.299-0.004,0.568-0.12,0.844-0.213c0.127-0.043,0.245-0.103,0.357-0.177     c0.099-0.066,0.168-0.146,0.188-0.266c0.088-0.022,0.128,0.055,0.18,0.097c0.185,0.151,0.365,0.307,0.545,0.462     c0.033,0.028,0.062,0.059,0.036,0.132c-0.286-0.072-0.576-0.146-0.867-0.22c-0.232,0.358-0.494,0.692-0.807,0.987     c-0.161,0.153-0.349,0.136-0.542,0.11c-0.229-0.03-0.456-0.039-0.672,0.051c-0.065,0.234-0.028,0.472-0.046,0.705     c-0.031,0.454-0.024,0.913-0.068,1.365c-0.024,0.237-0.135,0.467-0.213,0.699c-0.152,0.433-0.306,0.864-0.464,1.294     c-0.016,0.041-0.028,0.108-0.119,0.075c-0.008-0.128,0.023-0.264,0.036-0.396c0.026-0.235,0.059-0.47,0.089-0.705     c0.027-0.205,0.038-0.412,0.084-0.614c0.021-0.091,0.014-0.19-0.036-0.282c-0.184-0.35-0.39-0.688-0.592-1.027     c-0.037-0.063-0.079-0.128-0.086-0.205c-0.221-0.062-0.446-0.043-0.671-0.042c-0.376,0.002-0.749-0.042-1.125-0.037     c-0.156,0.001-0.3-0.046-0.433-0.185c-0.448-0.469-0.975-0.84-1.577-1.096c-0.155-0.066-0.304-0.151-0.472-0.236     c-0.55,0.45-1.105,0.904-1.682,1.376c-0.031-0.172,0.074-0.252,0.127-0.345c0.16-0.285,0.338-0.558,0.515-0.83     c0.03-0.047,0.022-0.088,0.024-0.132C12.729,19.508,12.714,19.449,12.763,19.405z" /><path fill="#8C8C8C" d="M21.744,17.732c0.015-0.18,0.013-0.364,0.097-0.532c0.404-0.035,0.81-0.036,1.213-0.088     c0.063-0.008,0.131-0.001,0.192-0.001c0.05,0.081-0.018,0.099-0.058,0.114c-0.411,0.16-0.823,0.316-1.236,0.474     C21.885,17.725,21.816,17.733,21.744,17.732z" /><path fill="currentColor" d="M16.719,13.374c0.15-0.065,0.297-0.072,0.439-0.104c0.191-0.044,0.391-0.058,0.579-0.111     c0.115-0.032,0.206-0.01,0.281,0.059c0.265,0.244,0.563,0.454,0.789,0.745c0.119,0.154,0.078,0.309,0.076,0.466     c0,0.027-0.024,0.056-0.021,0.088c0.021,0.263-0.018,0.523-0.034,0.783c-0.027,0.406-0.033,0.815-0.086,1.22     c-0.023,0.167-0.018,0.337-0.024,0.505c-0.01,0.24-0.035,0.48-0.043,0.721c-0.011,0.341-0.043,0.682-0.066,1.021     c-0.162,0.093-0.322,0.188-0.487,0.276c-0.248,0.139-0.498,0.083-0.749,0.002c-0.2-0.065-0.396-0.144-0.578-0.256     c-0.053-0.033-0.073-0.064-0.07-0.121c0.002-0.005,0-0.01,0-0.016c-0.049-1.665-0.024-3.33-0.031-4.995     C16.691,13.564,16.748,13.481,16.719,13.374z" /><path fill="currentColor" d="M19.768,14.442c0.262,0.024,0.484-0.057,0.71-0.11c0.069-0.016,0.131-0.018,0.188,0.023     c0.298,0.213,0.584,0.438,0.803,0.74c0.104,0.141,0.112,0.291,0.081,0.435c-0.029,0.141-0.026,0.284-0.047,0.424     c-0.054,0.385-0.1,0.772-0.153,1.158c-0.051,0.36-0.119,0.718-0.165,1.079c-0.011,0.084-0.042,0.166-0.06,0.25     c-0.015,0.068-0.061,0.096-0.124,0.113c-0.232,0.062-0.464,0.13-0.683,0.232c-0.083,0.039-0.145-0.016-0.212-0.035     c-0.237-0.064-0.477-0.127-0.683-0.274c-0.127-0.091-0.186-0.185-0.167-0.363c0.028-0.283,0.053-0.568,0.076-0.852     c0.019-0.247,0.049-0.494,0.079-0.74c0.027-0.206,0.046-0.415,0.073-0.621C19.547,15.411,19.592,14.918,19.768,14.442z" /><path fill="currentColor" d="M14.165,17.94c-0.066-0.212-0.047-0.429-0.103-0.634c-0.013-0.047,0.012-0.073,0.048-0.102     c0.415-0.334,0.838-0.66,1.239-1.009c0.159-0.139,0.234-0.352,0.287-0.557c0.087-0.355,0.144-0.713,0.164-1.081     c0.012-0.245,0.03-0.485,0-0.732c-0.02-0.146-0.082-0.246-0.191-0.324c-0.224-0.157-0.45-0.309-0.746-0.301     c-0.141,0.003-0.248,0.081-0.367,0.129c-0.276,0.112-0.545,0.238-0.817,0.359c-0.025,0.011-0.049,0.012-0.074,0.002     c-0.052-0.318-0.065-0.644-0.136-0.961c-0.007-0.034,0.002-0.066,0.029-0.099c0.142-0.189,0.281-0.382,0.42-0.574     c0.063-0.089,0.153-0.142,0.254-0.147c0.321-0.017,0.634-0.094,0.955-0.103c0.131-0.003,0.229,0.039,0.31,0.13     c0.229,0.258,0.44,0.529,0.614,0.828c0.038,0.064,0.054,0.129,0.052,0.203c-0.002,0.357,0.009,0.713-0.002,1.07     c-0.014,0.51,0.056,1.018,0.029,1.526c-0.046,0.897-0.016,1.793-0.028,2.69c0,0.015-0.005,0.029-0.01,0.071     C15.434,18.267,14.804,18.074,14.165,17.94z" /><path fill="currentColor" d="M13.137,13.915c-0.836,0.366-1.697,0.69-2.537,1.093c-0.071-0.13-0.084-0.272-0.117-0.405     c-0.071-0.268-0.128-0.54-0.209-0.804c-0.051-0.169-0.013-0.322,0.04-0.474c0.12-0.354,0.332-0.656,0.56-0.947     c0.043-0.053,0.095-0.09,0.175-0.11c0.362-0.09,0.725-0.167,1.092-0.238c0.11-0.022,0.215-0.01,0.302,0.095     c0.145,0.173,0.339,0.303,0.438,0.513c0.112,0.236,0.14,0.493,0.187,0.745C13.096,13.551,13.133,13.719,13.137,13.915z" /></g></g><polygon fill="currentColor" points="24.627,12.5 24.627,7.542 19.916,8.667 17.792,5.667 14.802,7.591 10.249,5.333 8.806,9.75    4.168,10.667 6.083,13.695 1.5,9.833 8,8.833 8.416,2 14.802,5.917 18.893,1.667 20.409,7.5 26.666,4.583 26.073,11.807    30.833,13.515 26.916,16 28.751,13.695  " /></g></symbol>
++<symbol id="kill-smoke_kill" viewBox="0 0 32.074 32.074" preserveAspectRatio="xMidYMid meet"><g id="kill-smoke_kill-topo"><g id="kill-smoke_kill-Layer_1"><path opacity="0.5" fill="currentColor" d="M24.126,13.219c0.061-0.28,0.094-0.57,0.094-0.868c0-2.229-1.807-4.035-4.035-4.035    c-0.62,0-1.208,0.14-1.733,0.391c-0.47-1.822-2.124-3.168-4.093-3.168c-2.334,0-4.226,1.892-4.226,4.226    c0,0.235,0.02,0.464,0.057,0.689c-0.407-0.214-0.871-0.336-1.363-0.336c-1.623,0-2.939,1.316-2.939,2.939    c0,0.631,0.2,1.213,0.538,1.692c-2.385,0.345-4.218,2.398-4.218,4.879c0,2.723,2.207,4.931,4.931,4.931    c1.11,0,2.134-0.367,2.957-0.985c0.811,0.404,1.725,0.633,2.692,0.633c1.221,0,2.358-0.364,3.308-0.987    c1.066,0.942,2.465,1.515,4,1.515c1.639,0,3.124-0.653,4.213-1.713c2.431-0.304,4.313-2.377,4.313-4.891    C28.623,15.552,26.646,13.438,24.126,13.219z M15.605,14.831c-0.078,0.318-0.405,0.514-0.719,0.435    c-1.175-0.286-1.924,0.285-2.27,0.653c-0.608,0.646-0.845,1.562-0.604,2.332c0.078,0.251-0.018,0.524-0.236,0.67    c-0.218,0.147-0.506,0.133-0.709-0.034c-0.335-0.276-1.125-0.499-1.749-0.196c-0.72,0.348-0.853,1.277-0.838,1.994    c0.007,0.329-0.254,0.6-0.582,0.606c-0.005,0-0.008,0-0.012,0c-0.323,0-0.588-0.258-0.594-0.582    c-0.041-2.033,0.929-2.807,1.509-3.088c0.627-0.304,1.329-0.319,1.939-0.171c0.045-0.846,0.4-1.694,1.013-2.345    c0.89-0.946,2.133-1.308,3.42-0.992C15.489,14.191,15.684,14.513,15.605,14.831z" /><g><rect x="28.658" y="10.64" fill="currentColor" width="2.591" height="0.709" /><rect x="27.907" y="8.898" transform="matrix(0.7026 -0.7116 0.7116 0.7026 2.022 23.3421)" fill="currentColor" width="2.057" height="0.707" /><rect x="28.801" y="11.791" transform="matrix(0.7032 -0.711 0.711 0.7032 -0.4614 24.534)" fill="currentColor" width="0.707" height="2.058" /><rect x="27.367" y="12.681" transform="matrix(0.9028 -0.43 0.43 0.9028 -3.0539 13.2196)" fill="currentColor" width="0.708" height="1.371" /><rect x="26.983" y="8.23" transform="matrix(0.5382 -0.8428 0.8428 0.5382 5.543 27.2831)" fill="currentColor" width="1.371" height="0.707" /><path fill="currentColor" d="M18.037,12.013l7.63,0.004l2.054-1.137l-2.164-1.042h-7.521V12.013z" /></g><linearGradient id="kill-smoke_kill-SVGID_1_" gradientUnits="userSpaceOnUse" x1="18.0374" y1="10.9091" x2="15.8948" y2="10.9091"><stop offset="0" style="stop-color:#FFFFFF" /><stop offset="1" style="stop-color:#FFFFFF;stop-opacity:0" /></linearGradient><rect x="15.895" y="9.838" fill="url(#kill-smoke_kill-SVGID_1_)" width="2.143" height="2.143" /></g></g></symbol>
 +</svg>
 diff --git a/web/split-renderer.mjs b/web/split-renderer.mjs
 new file mode 100644
@@ -26162,10 +26321,10 @@ index 0000000..c4b729f
 +await fs.writeFile(new URL("parts.json",root), JSON.stringify(names)+"\n");
 diff --git a/web/style.css b/web/style.css
 new file mode 100644
-index 0000000..3ed345d
+index 0000000..21dda39
 --- /dev/null
 +++ b/web/style.css
-@@ -0,0 +1,3487 @@
+@@ -0,0 +1,3492 @@
 +:root {
 +  font:
 +    15px system-ui,
@@ -29653,6 +29812,11 @@ index 0000000..3ed345d
 +
 +/* Non-CS demos share the viewport, not Counter-Strike team/economy semantics. */
 +#viewer[data-generic-game="true"] .scoreboard-tabs [data-score-tab]{display:none;}
++
++/* Recorded ReGameDLL death modifiers use the existing Valve CS2 icon sprite. */
++.death-weapon .kill-modifier{width:13px;height:13px;flex-shrink:0;color:#e6edf4;}
++.death-weapon .kill-modifier.headshot{color:#ecbd79;}
++@media (max-width:700px),(max-width:1000px) and (max-height:480px){.death-weapon .kill-modifier{width:10px;height:10px;}}
 diff --git a/web/test-adaptive-radar-browser.mjs b/web/test-adaptive-radar-browser.mjs
 new file mode 100644
 index 0000000..1fbd286
@@ -30850,7 +31014,7 @@ index 0000000..e9a0b10
 +console.log('PASS exact map brush/team geometry and documented stock fallback projection');
 diff --git a/web/test-c4-xray-browser.mjs b/web/test-c4-xray-browser.mjs
 new file mode 100644
-index 0000000..cdc5ace
+index 0000000..0fd176a
 --- /dev/null
 +++ b/web/test-c4-xray-browser.mjs
 @@ -0,0 +1,112 @@
@@ -30956,7 +31120,7 @@ index 0000000..cdc5ace
 + await app.waitForFunction(()=>document.querySelector('#view3d').dataset.cameraPose!==undefined,null,{timeout:30000});
 + for(const [name,{time,entity}] of Object.entries(examples)){
 +  await app.locator('#seek').evaluate((e,t)=>{e.step='any';e.value=t;e.dispatchEvent(new Event('input',{bubbles:true}));},time+.12);
-+  if(await app.locator('#xrayToggle').getAttribute('aria-pressed')!=='true')await app.locator('#xrayToggle').click();
++  while(await app.locator('#xrayToggle').getAttribute('data-mode')!=='full')await app.locator('#xrayToggle').click();
 +  await app.waitForFunction(({time,name})=>{const e=document.querySelector('#view3d'),p=JSON.parse(e.dataset.cameraPose||'null');return Math.abs(+e.dataset.replayFrameTime-(time+.12))<.2&&p?.xrayObjectives?.some(o=>o.model===name)},{time,name},{timeout:30000}).catch(async e=>{console.log('APP diagnostic',await app.evaluate(()=>({status:document.querySelector('#status').textContent,pose:document.querySelector('#view3d').dataset.cameraPose,frame:document.querySelector('#view3d').dataset.replayFrameTime,seek:document.querySelector('#seek').value,xray:document.querySelector('#xrayToggle').getAttribute('aria-pressed')})));throw e;});
 +  const pose=JSON.parse(await app.locator('#view3d').getAttribute('data-camera-pose'));
 +  assert(pose.xrayObjectives.some(e=>e.slot===entity.slot));await app.locator('#xrayToggle').click();
@@ -31168,7 +31332,7 @@ index 0000000..e23eb3a
 +}finally{await browser.close();}
 diff --git a/web/test-cinema-layout-browser.mjs b/web/test-cinema-layout-browser.mjs
 new file mode 100644
-index 0000000..023f4bd
+index 0000000..85ded9b
 --- /dev/null
 +++ b/web/test-cinema-layout-browser.mjs
 @@ -0,0 +1,77 @@
@@ -31213,13 +31377,13 @@ index 0000000..023f4bd
 + await load(p,process.env.REPLAY_DEM,178.7,5);
 + assert.equal(await p.locator("#viewer").getAttribute("data-profile"),"match");assert(!(await p.locator("#reviewStrip").isVisible()));assert(!(await p.locator("#aimHistoryToggle").isVisible()));
 + await screenshot(p,"desktop-match");
-+ await p.locator("#layersToggle").click();assert(await p.locator("#control-page-layers").isVisible());await p.locator("#xrayLayerToggle").check();assert.equal(await p.locator("#xrayToggle").getAttribute("aria-pressed"),"true");
++ await p.locator("#layersToggle").click();assert(await p.locator("#control-page-layers").isVisible());await p.locator("#xrayMode").selectOption("full");assert.equal(await p.locator("#xrayToggle").getAttribute("aria-pressed"),"true");
 + await p.locator("#radarSize").selectOption("off");assert(!(await p.locator("#radarBox").isVisible()));await p.locator("#radarSize").selectOption("auto");await p.locator("#xrayNameToggle").uncheck();await p.locator("#xrayNameToggle").check();await screenshot(p,"desktop-layers");
 + await p.keyboard.press("Escape");assert(!(await p.locator("#controlPanel").isVisible()));
 + const tick=await p.locator("#view3d").getAttribute("data-replay-frame-time");
-+ await p.locator("#profile-review").click();assert(await p.locator("#reviewStrip").isVisible());await p.locator("#noRecoil").check();await p.locator("#noSpread").check();await p.locator("#aimHistoryToggle").check();await p.locator("#soundEspToggle").check();await screenshot(p,"desktop-review");
-+ await p.locator("#profile-match").click();assert(!(await p.locator("#reviewStrip").isVisible()));assert(!(await p.locator("#noRecoil").isChecked()));assert(!(await p.locator("#soundEspToggle").isChecked()));
-+ await p.locator("#profile-review").click();assert(await p.locator("#noRecoil").isChecked());assert(await p.locator("#noSpread").isChecked());assert(await p.locator("#aimHistoryToggle").isChecked());assert(await p.locator("#soundEspToggle").isChecked());
++ await p.locator("#profile-review").click();assert(await p.locator("#reviewStrip").isVisible());await p.locator("#noRecoil").check();await p.locator("#noSpread").check();await p.locator("#aimHistoryToggle").check();await p.locator("#layersToggle").click();await p.locator("#soundEspMode").selectOption("all");await p.locator("#controlPanelClose").click();await screenshot(p,"desktop-review");
++ await p.locator("#profile-match").click();assert(!(await p.locator("#reviewStrip").isVisible()));assert(!(await p.locator("#noRecoil").isChecked()));assert.equal(await p.locator("#soundEspMode").inputValue(),"off");
++ await p.locator("#profile-review").click();assert(await p.locator("#noRecoil").isChecked());assert(await p.locator("#noSpread").isChecked());assert(await p.locator("#aimHistoryToggle").isChecked());assert.equal(await p.locator("#soundEspMode").inputValue(),"all");
 + await p.locator("#profile-clean").click();assert.equal(await p.locator("#viewer").getAttribute("data-hud-mode"),"clean");assert(!(await p.locator(".scoreline").isVisible()));assert(!(await p.locator("#rosterCT").isVisible()));assert(!(await p.locator("#radarBox").isVisible()));assert(!(await p.locator("#reviewStrip").isVisible()));await screenshot(p,"desktop-clean");
 + await p.locator("#profile-review").click();assert(await p.locator("#noRecoil").isChecked());assert.equal(await p.locator("#view3d").getAttribute("data-replay-frame-time"),tick);assert.equal(await p.locator("#viewer").getAttribute("data-hud-mode"),"broadcast");
 + await p.locator("#observerSettings>summary").click();assert(await p.locator("#control-page-settings").isVisible());assert(!(await p.locator("#hltvRecoilEstimateToggle").isVisible()));await p.getByText("Advanced",{exact:true}).click();assert(!(await p.locator("#hltvRecoilEstimateToggle").isVisible()));await p.getByText("Experimental",{exact:true}).click();assert(await p.locator("#hltvRecoilEstimateToggle").isVisible());await screenshot(p,"desktop-experimental");await p.keyboard.press("Escape");
@@ -32969,7 +33133,7 @@ index 0000000..3534948
 +}finally{await browser.close()}
 diff --git a/web/test-grenade-xray-browser.mjs b/web/test-grenade-xray-browser.mjs
 new file mode 100644
-index 0000000..badfe08
+index 0000000..ed4b37c
 --- /dev/null
 +++ b/web/test-grenade-xray-browser.mjs
 @@ -0,0 +1,120 @@
@@ -33083,7 +33247,7 @@ index 0000000..badfe08
 + await app.waitForFunction(()=>document.querySelector('#view3d').dataset.cameraPose!==undefined,null,{timeout:30000});
 + for(const [name,{time,entity}] of Object.entries(examples)){
 +  await app.locator('#seek').evaluate((e,t)=>{e.step='any';e.value=t;e.dispatchEvent(new Event('input',{bubbles:true}));},time);
-+  if(await app.locator('#xrayToggle').getAttribute('aria-pressed')!=='true')await app.locator('#xrayToggle').click();
++  while(await app.locator('#xrayToggle').getAttribute('data-mode')!=='full')await app.locator('#xrayToggle').click();
 +  await app.waitForFunction(({time,name})=>{const e=document.querySelector('#view3d'),p=JSON.parse(e.dataset.cameraPose||'null');return Math.abs(+e.dataset.replayFrameTime-time)<.2&&p?.xrayGrenades?.some(o=>o.model===name)},{time,name},{timeout:30000}).catch(async e=>{console.log('APP diagnostic',await app.evaluate(()=>({status:document.querySelector('#status').textContent,pose:document.querySelector('#view3d').dataset.cameraPose,frame:document.querySelector('#view3d').dataset.replayFrameTime,seek:document.querySelector('#seek').value,xray:document.querySelector('#xrayToggle').getAttribute('aria-pressed')})));throw e;});
 +  const pose=JSON.parse(await app.locator('#view3d').getAttribute('data-camera-pose'));
 +  assert(pose.xrayGrenades.some(e=>e.slot===entity.slot));await app.locator('#xrayToggle').click();
@@ -33802,6 +33966,24 @@ index 0000000..dc556d2
 +assert.equal(idx.follow(demo,{...followOpts,time:.015}).jump,null,"lead-in is not an active jump");
 +assert.equal(idx.follow(demo,{...followOpts,time:.015}).to,.03);
 +const followCalls=calls;idx.follow(demo,{...followOpts,time:.12});assert.equal(calls,followCalls,"follow reuses a stored bin");
+diff --git a/web/test-kill-modifiers.mjs b/web/test-kill-modifiers.mjs
+new file mode 100644
+index 0000000..47bf831
+--- /dev/null
++++ b/web/test-kill-modifiers.mjs
+@@ -0,0 +1,12 @@
++import assert from "node:assert/strict";
++import {killModifiers} from "./replay-ui.js";
++assert.deepEqual(killModifiers(false,null),[]);
++assert.deepEqual(killModifiers(true,null),[["headshot","Headshot"]]);
++assert.equal(killModifiers(true,1).length,1);
++assert.deepEqual(killModifiers(false,0x3ff).map(x=>x[0]),["blind_kill","noscope","penetrate","smoke_kill","flashbang_assist","inairkill","revenge","domination","headshot"]);
++assert.deepEqual(killModifiers(false,0x40),[["domination","Domination began"]]);
++assert.deepEqual(killModifiers(false,0x80),[["domination","Domination"]]);
++assert.deepEqual(killModifiers(false,0x80000000),[]);
++assert.deepEqual(killModifiers(false,-1),[]);
++assert.deepEqual(killModifiers(false,"511"),[]);
++console.log("PASS exact recorded rarity, absent/unknown flags and no duplicate headshots");
 diff --git a/web/test-knife-browser.mjs b/web/test-knife-browser.mjs
 new file mode 100644
 index 0000000..f889d03
@@ -34157,6 +34339,83 @@ index 0000000..0d4ece4
 +    f.write(entries)
 +assert args.output.stat().st_size == size
 +print(f"Created {args.output.name}: {size} bytes, unchanged match records")
+diff --git a/web/test-layer-modes-browser.mjs b/web/test-layer-modes-browser.mjs
+new file mode 100644
+index 0000000..5005c36
+--- /dev/null
++++ b/web/test-layer-modes-browser.mjs
+@@ -0,0 +1,71 @@
++import {chromium} from "playwright";
++import {readFile,mkdir,writeFile} from "node:fs/promises";
++import {spawn} from "node:child_process";
++import path from "node:path";
++import assert from "node:assert/strict";
++const out=process.env.REPLAY_TEST_OUT||"/tmp/replay-layer-modes",cache=process.env.REPLAY_ASSETS,fixture=process.env.REPLAY_HLTV;
++assert(cache&&fixture&&process.env.CHROMIUM&&process.env.REPLAY_URL,"Set REPLAY_ASSETS, REPLAY_HLTV, CHROMIUM and REPLAY_URL");
++await mkdir(out,{recursive:true});await mkdir(cache,{recursive:true});
++const stock="https://raw.githubusercontent.com/hlds-run/goldsrc-builds/web-assets-v1/stock-assets/v1/";
++const manifestBytes=await readFile(path.join(cache,"manifest.json")),manifest=JSON.parse(manifestBytes);
++const pending=new Map(),run=(cmd,args)=>new Promise((resolve,reject)=>{const p=spawn(cmd,args,{stdio:"ignore"});p.on("error",reject);p.on("exit",c=>c===0?resolve():reject(Error(cmd+" exit "+c)));});
++async function asset(key){
++ if(key==="manifest.json")return manifestBytes;
++ if(!manifest.files[key]||! /^(models\/|gfx\/env\/|sprites\/|wads\/|maps\/)/.test(key))return null;
++ const dest=path.join(cache,key);try{return await readFile(dest);}catch{}
++ if(!pending.has(key))pending.set(key,(async()=>{try{await mkdir(path.dirname(dest),{recursive:true});await run("curl",["-fsSL","--max-time","25","--retry","1",stock+key,"-o",dest]);const b=await readFile(dest);if(b.length!==manifest.files[key].bytes)return null;return b;}catch{return null;}})());
++ return pending.get(key);
++}
++const browser=await chromium.launch({executablePath:process.env.CHROMIUM,args:["--no-sandbox","--disable-dev-shm-usage","--enable-unsafe-swiftshader","--use-angle=swiftshader","--enable-unsafe-webgpu","--enable-features=Vulkan","--use-vulkan=swiftshader"]});
++async function page(mobile=false){
++ const p=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1280,height:800},deviceScaleFactor:1,hasTouch:mobile,isMobile:mobile,acceptDownloads:true});
++ p.on("pageerror",e=>console.log("ERROR",e.message));
++ await p.route(stock+"**",async route=>{const key=route.request().url().slice(stock.length),body=await asset(key);return route.fulfill(body?{body,contentType:key==="manifest.json"?"application/json":"application/octet-stream",headers:{"Access-Control-Allow-Origin":"*"}}:{status:404});});
++ await p.addInitScript(()=>{localStorage.setItem("replay-lab:fullscreen-on-rotation","false");});
++ await p.goto(process.env.REPLAY_URL);return p;
++}
++async function set(p,id,v){await p.locator(id).evaluate((e,v)=>{e.value=String(v);e.dispatchEvent(new Event("change",{bubbles:true}));},v);}
++async function seek(p,t,render=true){await p.locator("#seek").evaluate((e,t)=>{e.step="any";e.value=String(t);e.dispatchEvent(new Event("input",{bubbles:true}));},t);
++ if(render)await p.waitForFunction(t=>Math.abs(Number(document.querySelector("#view3d").dataset.replayFrameTime)-t)<.05,t,{timeout:120000});
++ else await p.waitForTimeout(150);
++}
++async function load(p,file,t,slot,backend,bsp=null){
++ await p.locator("#demo").setInputFiles(file);
++ await p.waitForFunction(()=>!document.querySelector("#protocolToggle").disabled,null,{timeout:150000});
++ if(bsp)await p.locator("#bsp").setInputFiles(bsp);
++ await p.waitForFunction(()=>!document.querySelector("#view3").disabled,null,{timeout:120000});
++ await seek(p,t,false);
++ if(slot)await p.locator(".player[data-slot='"+slot+"']:not([disabled])").click();
++ await set(p,"#gpuBackend",backend);
++ await p.locator("#view3").click();
++ await p.waitForFunction(t=>Math.abs(Number(document.querySelector("#view3d").dataset.replayFrameTime)-t)<.05,t,{timeout:120000});
++ await p.waitForTimeout(500);
++}
++async function still(p,name){await p.screenshot({path:out+"/"+name+".png",animations:"disabled"});console.log("STILL",name);}
++async function frames(p,name,count,action){const d=out+"/"+name;await mkdir(d,{recursive:true});for(let i=0;i<count;i++){await action(i);await p.screenshot({path:d+"/"+String(i).padStart(3,"0")+".png",animations:"disabled"});}console.log("FRAMES",name,count);}
++const pose=p=>p.locator("#view3d").evaluate(v=>JSON.parse(v.dataset.cameraPose||"{}"));
++const waitMode=(p,mode)=>p.waitForFunction(mode=>JSON.parse(document.querySelector("#view3d").dataset.cameraPose||"{}").xrayMode===mode,mode,{timeout:60000});
++const important=new Set(["step","ladder","jump","water","shot","weapon","reload","knife","grenade","flash","smoke","bomb","explosion"]);
++const markerList=p=>p.locator("#hudAim").evaluate(c=>JSON.parse(c.dataset.soundEspMarkers||"[]"));
++async function screenshot(p,name){await p.locator("#canvas3d").screenshot({path:path.join(out,name+".png"),animations:"disabled"});}
++try{
++ for(const backend of (process.env.BACKENDS||"webgpu,webgl2").split(",")){
++  const p=await page();await load(p,fixture,109.375,9,backend);
++  await waitMode(p,"off");await screenshot(p,backend+"-off");
++  await p.keyboard.press("x");await waitMode(p,"outline");assert.equal(await p.locator("#xrayMode").inputValue(),"outline");assert((await pose(p)).xrayModels.length>0);await screenshot(p,backend+"-outline");
++  await p.keyboard.press("x");await waitMode(p,"full");assert.equal(await p.locator("#xrayMode").inputValue(),"full");await screenshot(p,backend+"-full");
++  await p.keyboard.press("x");await waitMode(p,"off");
++  await p.keyboard.press("z");await p.waitForFunction(()=>JSON.parse(document.querySelector("#hudAim").dataset.soundEspMarkers||'[]').length>0,null,{timeout:30000});
++  assert.equal(await p.locator("#soundEspMode").inputValue(),"important");const a=await markerList(p);assert(a.every(x=>important.has(x.category))); assert(a.some(x=>x.category==="step"));
++  await p.keyboard.press("z");assert.equal(await p.locator("#soundEspMode").inputValue(),"all");await p.waitForTimeout(100);const b=await markerList(p);assert(b.length>=a.length);
++  await p.keyboard.press("z");assert.equal(await p.locator("#soundEspMode").inputValue(),"off");
++  await p.locator("#layersToggle").click();await p.locator("#xrayMode").selectOption("full");await p.locator("#soundEspMode").selectOption("important");
++  await p.locator("#controlPanelClose").click();await waitMode(p,"full");
++  await p.locator("#profile-review").click();assert.equal(await p.locator("#soundEspMode").inputValue(),"off");await p.locator("#profile-match").click();assert.equal(await p.locator("#soundEspMode").inputValue(),"important");
++  await p.locator("#profile-clean").click();await waitMode(p,"off");await p.locator("#profile-match").click();await waitMode(p,"full");
++  assert.equal(await p.locator("#soundEspMode").inputValue(),"important");
++  console.log("PASS",backend,"real HLTV X-ray modes, Sound ESP filter, profiles, Layers direct selection");await p.close();
++ }
++ const p=await page(true);await load(p,fixture,109.375,null,"webgl2");
++ await p.locator("#mobileMore").click();await p.locator("#control-tab-layers").click();await p.locator("#xrayMode").selectOption("outline");await p.locator("#soundEspMode").selectOption("all");await p.locator("#controlPanelClose").click();await waitMode(p,"outline");assert.equal(await p.locator("#soundEspMode").inputValue(),"all");assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));console.log("PASS mobile Layers selects");
++}finally{await browser.close();}
 diff --git a/web/test-lighting-browser.mjs b/web/test-lighting-browser.mjs
 new file mode 100644
 index 0000000..fb574c0
@@ -40786,7 +41045,7 @@ index 0000000..1167878
 +console.log('PASS observed health loss (not attributed damage), dedup, respawn, reset, reconnect, checkpoint and stale armor clear');
 diff --git a/web/test-shortcuts-layout-browser.mjs b/web/test-shortcuts-layout-browser.mjs
 new file mode 100644
-index 0000000..8b7cbe9
+index 0000000..aae14ff
 --- /dev/null
 +++ b/web/test-shortcuts-layout-browser.mjs
 @@ -0,0 +1,36 @@
@@ -40804,7 +41063,7 @@ index 0000000..8b7cbe9
 + const xray=page.locator("#xrayToggle"),toast=page.locator("#shortcutToast");
 + const initial=await xray.getAttribute("aria-pressed");
 + await press("KeyX","ч");assert.notEqual(await xray.getAttribute("aria-pressed"),initial);
-+ await press("KeyX","x");assert.equal(await xray.getAttribute("aria-pressed"),initial);
++ await press("KeyX","x");assert.equal(await xray.getAttribute("data-mode"),"full");await press("KeyX","x");assert.equal(await xray.getAttribute("aria-pressed"),initial);
 + await press("KeyE","у");assert.equal(await page.locator("#speed").inputValue(),"1.5");
 + await press("KeyQ","й");assert.equal(await page.locator("#speed").inputValue(),"1");
 + await press("Period","Ю",8);assert.equal(await page.locator("#speed").inputValue(),"1.5");
@@ -41002,7 +41261,7 @@ index 0000000..6d175d7
 +}
 diff --git a/web/test-sound-esp-browser.mjs b/web/test-sound-esp-browser.mjs
 new file mode 100644
-index 0000000..68c2a72
+index 0000000..2231207
 --- /dev/null
 +++ b/web/test-sound-esp-browser.mjs
 @@ -0,0 +1,24 @@
@@ -41015,9 +41274,9 @@ index 0000000..68c2a72
 +const camera=p=>p.locator('#view3d').evaluate(v=>JSON.parse(v.dataset.cameraPose));const wait=(p,f,a)=>p.waitForFunction(f,a,{timeout:120000});
 +const reticle=p=>p.locator('#hudAim').evaluate(c=>({image:c.toDataURL(),spread:c.dataset.crosshairSpread,aim:c.dataset.aim}));
 +async function seek(p,t){await p.locator('#seek').evaluate((e,t)=>{e.step='any';e.value=t;e.dispatchEvent(new Event('input',{bubbles:true}));},t);await wait(p,t=>Math.abs(+document.querySelector('#view3d').dataset.replayFrameTime-t)<.03,t);}
-+async function open(file,time,slot,options={}){const p=await browser.newPage({viewport:{width:1440,height:900},...options});p.on('pageerror',e=>errors.push(e.message));await p.route(root+'**',async r=>{const key=r.request().url().slice(root.length),body=await asset(key);return r.fulfill(body?{body,headers:{'Access-Control-Allow-Origin':'*'},contentType:key==='manifest.json'?'application/json':'application/octet-stream'}:{status:404})});await p.goto(REPLAY_URL);assert(!(await p.locator('#soundEspToggle').isChecked()));await p.locator('#demo').setInputFiles(file);await wait(p,()=>!document.querySelector('#protocolToggle').disabled&&!document.querySelector('#view3').disabled);if(slot)await p.locator('.player[data-slot="'+slot+'"]:not([disabled])').click();await p.locator('#view3').click();await seek(p,time);return p;}
++async function open(file,time,slot,options={}){const p=await browser.newPage({viewport:{width:1440,height:900},...options});p.on('pageerror',e=>errors.push(e.message));await p.route(root+'**',async r=>{const key=r.request().url().slice(root.length),body=await asset(key);return r.fulfill(body?{body,headers:{'Access-Control-Allow-Origin':'*'},contentType:key==='manifest.json'?'application/json':'application/octet-stream'}:{status:404})});await p.goto(REPLAY_URL);assert.equal(await p.locator('#soundEspMode').inputValue(),'off');await p.locator('#demo').setInputFiles(file);await wait(p,()=>!document.querySelector('#protocolToggle').disabled&&!document.querySelector('#view3').disabled);if(slot)await p.locator('.player[data-slot="'+slot+'"]:not([disabled])').click();await p.locator('#view3').click();await seek(p,time);return p;}
 +const markers=p=>p.locator('#hudAim').evaluate(c=>JSON.parse(c.dataset.soundEspMarkers||'[]'));
-+async function toggle(p,value){await p.locator('#observerSettings > summary').click();if(value)await p.locator('#soundEspToggle').check();else await p.locator('#soundEspToggle').uncheck();await p.locator('#observerSettings > summary').click();}
++async function toggle(p,value){if(await p.locator('#layersToggle').isVisible())await p.locator('#layersToggle').click();else{await p.locator('#mobileMore').click();await p.locator('#control-tab-layers').click();}await p.locator('#soundEspMode').selectOption(value?'all':'off');await p.locator('#controlPanelClose').click();}
 +async function waitMarkers(p,types){await wait(p,types=>{const a=JSON.parse(document.querySelector('#hudAim').dataset.soundEspMarkers||'[]');return types.every(t=>a.some(e=>e.category===t))&&a.length<=14;},types);return markers(p);}
 +try{
 + const p=await open(REPLAY_HLTV,109.375,9);assert.equal(await p.locator('#hudAim').getAttribute('data-sound-esp-count'),null);await toggle(p,true);const a=await waitMarkers(p,['step','shot']);const shot=a.find(e=>e.category==='shot');assert.equal(shot.source,'recordedScript');assert.equal(shot.time,109.26126861572266);assert.deepEqual(shot.origin,[-396.78125,-809.09375,135.125]);
@@ -41026,7 +41285,7 @@ index 0000000..68c2a72
 +  await p.locator('#canvas3d').evaluate(el=>el.dispatchEvent(new WheelEvent('wheel',{deltaY:-240,cancelable:true,bubbles:true})));await wait(p,()=>{const v=document.querySelector('#view3d'),c=JSON.parse(v.dataset.cameraPose||'{}');return c.viewportZoom>1.5&&Math.abs(c.viewportZoom-Number(v.dataset.viewportZoomTarget))<.001;});
 +  const z=await camera(p),zoomed=(await markers(p)).find(e=>e.time===shot.time&&e.entity===shot.entity&&e.category===shot.category);assert(zoomed,'same event remains visible when magnified');assert(Math.abs(zoomed.x-size[0]/2-(shot.x-size[0]/2)*z.viewportZoom)<.3);assert(Math.abs(zoomed.y-size[1]/2-(shot.y-size[1]/2)*z.viewportZoom)<.3);await p.locator('[data-zoom-reset]').click();await wait(p,()=>JSON.parse(document.querySelector('#view3d').dataset.cameraPose||'{}').viewportZoom===1);assert.deepEqual(await waitMarkers(p,['step','shot']),a);console.log('PASS Sound ESP registered to observer magnification');
 + }await seek(p,110.8);await seek(p,109.375);assert.deepEqual(await waitMarkers(p,['step','shot']),a,'exact seek/rewind');
-+ await p.keyboard.press('z');await wait(p,()=>!document.querySelector('#hudAim').dataset.soundEspMarkers);assert.equal(await p.locator('#soundEspToggle').isChecked(),false);await p.keyboard.press('z');await waitMarkers(p,['step','shot']);
++ await p.keyboard.press('z');await wait(p,()=>!document.querySelector('#hudAim').dataset.soundEspMarkers);assert.equal(await p.locator('#soundEspMode').inputValue(),'off');await p.keyboard.press('z');await waitMarkers(p,['step','shot']);
 + await p.locator('#freeCameraToggle').click();await wait(p,()=>!document.querySelector('#hudAim').dataset.soundEspMarkers);await p.locator('#freeCameraToggle').click();await waitMarkers(p,['step','shot']);await p.locator('#view2').click();assert(await p.locator('#view3d').isHidden());await p.locator('#view3').click();await waitMarkers(p,['step','shot']);await p.close();console.log('PASS real HLTV source positions, actual footstep and shot, rewind, keyboard, mode switches');
 + const q=await open(REPLAY_POV,4948.98486328125,null,{viewport:{width:390,height:844},deviceScaleFactor:3,hasTouch:true,isMobile:true});await toggle(q,true);const b=await waitMarkers(q,['flash']);const flash=b.find(e=>e.category==='flash');assert.equal(flash.time,4948.767578125);assert.deepEqual(flash.origin,[366,2166,-121]);assert.equal(flash.source,'packet');await q.screenshot({path:'/tmp/sound-esp-pov-mobile.png'});await q.setViewportSize({width:844,height:390});await waitMarkers(q,['flash']);assert(await q.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await toggle(q,false);await wait(q,()=>!document.querySelector('#hudAim').dataset.soundEspMarkers);await q.close();assert.deepEqual(errors,[]);console.log('PASS actual POV flash packet, mobile portrait/landscape, independent Off');
 +}finally{await browser.close()}
@@ -41046,10 +41305,10 @@ index 0000000..bb7d80e
 + console.log('PASS',m.hltv?'HLTV':'POV',idx.events.length,'actual positional cues',visible.map(e=>e.category));r.free();}
 diff --git a/web/test-sound-esp.mjs b/web/test-sound-esp.mjs
 new file mode 100644
-index 0000000..a3bcc14
+index 0000000..09ee6fb
 --- /dev/null
 +++ b/web/test-sound-esp.mjs
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,18 @@
 +import assert from 'node:assert/strict';
 +import {SoundEspIndex,soundEspReceipt,soundEspPoint,visibleSoundEsp} from './replay-sound-esp.js';
 +const entry={time:1,kind:'sound',serviceId:6,path:'sound/player/pl_step1.wav',channel:4,entity:2,origin:[100,0,0],pitch:100,attenuation:.8,volume:.5,flags:0,static:false};
@@ -41062,6 +41321,12 @@ index 0000000..a3bcc14
 +const camera={origin:[0,0,0],angles:[0,0,0],fov:90};assert.deepEqual(soundEspPoint([100,0,0],camera,1920,1080),[960,540]);assert(soundEspPoint([100,-20,0],camera,1920,1080)[0]>960);assert(soundEspPoint([100,0,20],camera,1920,1080)[1]<540);assert.equal(soundEspPoint([-100,0,0],camera,1920,1080),null);assert.equal(soundEspPoint([2,0,0],camera,1920,1080),null);assert.equal(soundEspPoint([100,1000,0],camera,1920,1080),null);assert.equal(soundEspPoint([100,15,0],{...camera,fov:20},1920,1080),null);const wide=soundEspPoint([100,-20,0],camera,1920,1080),zoom=soundEspPoint([100,-20,0],{...camera,projectionFov:2*Math.atan(.5)*180/Math.PI},1920,1080);assert(Math.abs(zoom[0]-960-2*(wide[0]-960))<1e-8);
 +assert.equal(visibleSoundEsp(idx.at(1.2),camera,1920,1080).length,2);const dense=new SoundEspIndex(Array.from({length:400},(_,i)=>({...entry,time:.8+i*.0001,entity:i,origin:[100,i-200,0]})));assert(dense.at(1).length<=64);assert(visibleSoundEsp(dense.at(1),camera,1920,1080).length<=14);
 +console.log('PASS sound ESP: exact positional provenance, categories, future/round/lifetime exclusion, projection, scope, density bounds');
++const modes=new SoundEspIndex([entry,gun,{...entry,time:1.15,path:'sound/ambience/dog6.wav',serviceId:29,static:true},{...entry,time:1.16,path:'sound/items/gunpickup2.wav'}]);
++assert.deepEqual(modes.at(1.2,-Infinity,'off'),[]);
++assert.deepEqual(modes.at(1.2,-Infinity,'important').map(x=>x.category),['shot','step']);
++assert.deepEqual(modes.at(1.2,-Infinity,'all').map(x=>x.category),['shot','pickup','ambient','step']);
++assert.deepEqual(modes.at(1.2,1.1,'important').map(x=>x.category),['shot']);
++console.log('PASS Sound ESP modes retain recorded source evidence, exclude incidental categories, and obey round cutoffs');
 diff --git a/web/test-sound-evidence-browser.mjs b/web/test-sound-evidence-browser.mjs
 new file mode 100644
 index 0000000..0094f29
@@ -42672,7 +42937,7 @@ index 0000000..756b581
 +}
 diff --git a/web/test-xray-focus-browser.mjs b/web/test-xray-focus-browser.mjs
 new file mode 100644
-index 0000000..4bb8e8b
+index 0000000..dac8dc2
 --- /dev/null
 +++ b/web/test-xray-focus-browser.mjs
 @@ -0,0 +1,109 @@
@@ -42775,7 +43040,7 @@ index 0000000..4bb8e8b
 + await app.locator('.player[data-slot="5"]:not([disabled])').click();
 + await app.locator('#view3').click();
 + await app.waitForFunction(()=>Math.abs(+document.querySelector('#view3d').dataset.replayFrameTime-100)<.04,null,{timeout:60000});
-+ await app.locator('#xrayToggle').click();
++ await app.locator('#xrayToggle').click();await app.locator('#xrayToggle').click();
 + await app.waitForFunction(()=>{const e=document.querySelector('#view3d'),p=JSON.parse(e.dataset.cameraPose||'null');return p?.xrayModels?.length;},null,{timeout:60000});
 + const readState=()=>app.evaluate(()=>{const h=document.querySelector('#hudAim'),p=JSON.parse(document.querySelector('#view3d').dataset.cameraPose);return {actors:p.actors,css:[h.clientWidth,h.clientHeight],center:[Math.floor(h.width/2)/h.width,Math.floor(h.height/2)/h.height]};});
 + let state=await readState();
@@ -42787,7 +43052,7 @@ index 0000000..4bb8e8b
 +}finally{await browser.close();}
 diff --git a/web/test-xray-health-browser.mjs b/web/test-xray-health-browser.mjs
 new file mode 100644
-index 0000000..a873e65
+index 0000000..09a3939
 --- /dev/null
 +++ b/web/test-xray-health-browser.mjs
 @@ -0,0 +1,87 @@
@@ -42871,7 +43136,7 @@ index 0000000..a873e65
 + await app.locator('.player[data-slot="5"]:not([disabled])').click();
 + await app.locator('#view3').click();
 + await app.waitForFunction(()=>Math.abs(+document.querySelector('#view3d').dataset.replayFrameTime-114.4)<.04,null,{timeout:60000});
-+ if(await app.locator('#xrayToggle').getAttribute('aria-pressed')!=='true')await app.locator('#xrayToggle').click();
++ while(await app.locator('#xrayToggle').getAttribute('data-mode')!=='full')await app.locator('#xrayToggle').click();
 + await app.waitForFunction(()=>JSON.parse(document.querySelector('#view3d').dataset.cameraPose||'null')?.xrayModels?.includes(10)&&window.xrFrames.some(f=>f.hp.some(([slot,hp])=>slot===10&&hp===60)),null,{timeout:60000});
 + const hp=await app.evaluate(()=>[...document.querySelectorAll('.player')].map(e=>[e.dataset.slot,e.children[2].textContent]));
 + assert(hp.some(([s,h])=>s==='10'&&h==='60'),'actual recorded health '+JSON.stringify(hp));
@@ -43017,7 +43282,7 @@ index 0000000..cc0b953
 +}finally{await browser.close()}
 diff --git a/web/test-xray-volume-browser.mjs b/web/test-xray-volume-browser.mjs
 new file mode 100644
-index 0000000..6a21083
+index 0000000..86374a7
 --- /dev/null
 +++ b/web/test-xray-volume-browser.mjs
 @@ -0,0 +1,134 @@
@@ -43145,7 +43410,7 @@ index 0000000..6a21083
 + await app.locator('.player[data-slot="5"]:not([disabled])').click();
 + await app.locator('#view3').click();
 + await app.waitForFunction(()=>Math.abs(+document.querySelector('#view3d').dataset.replayFrameTime-100)<.04,null,{timeout:60000});
-+ await app.locator('#xrayToggle').click();
++ await app.locator('#xrayToggle').click();await app.locator('#xrayToggle').click();
 + await app.waitForFunction(()=>{const e=document.querySelector('#view3d'),p=JSON.parse(e.dataset.cameraPose||'null');return p?.xrayModels?.length;},null,{timeout:60000});
 + const readState=()=>app.evaluate(()=>{const h=document.querySelector('#hudAim'),p=JSON.parse(document.querySelector('#view3d').dataset.cameraPose);return {actors:p.actors,css:[h.clientWidth,h.clientHeight],center:[Math.floor(h.width/2)/h.width,Math.floor(h.height/2)/h.height]};});
 + let state=await readState();
