@@ -25,7 +25,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/replay-lab-site"
           git archive HEAD | tar -xf - -C "$RUNNER_TEMP/replay-lab-site"
-          rm -rf "$RUNNER_TEMP/replay-lab-site/.github" "$RUNNER_TEMP/replay-lab-site/scripts"
+          rm -rf "$RUNNER_TEMP/replay-lab-site/.github" "$RUNNER_TEMP/replay-lab-site/scripts" "$RUNNER_TEMP/replay-lab-site/docs"
       - name: Configure GitHub Pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
