@@ -165,7 +165,7 @@ pub fn shells(models:&HashMap<String,(Arc<StudioModel>,StudioHandle)>,scene:&mut
         let rotation=gs_studio::pose::entity_rotation(position.to_array(),[spin,number(e,"yaw")+spin,0.]);
         let pose=gs_studio::pose::setup_bones(model,&gs_studio::pose::AnimState::default(),&rotation,&gs_studio::pose::PoseParams{time,interpolate:false,mirror:false});
         if pose.bones.is_empty(){continue;}
-        scene.studios.push(gs_render::StudioDraw{model:*handle,bones:pose.bones,origin:position.to_array(),light:gs_render::StudioLight::FULLBRIGHT,local_lights:Vec::new(),body:0,skin:0,rendermode:RenderMode::Normal,blend:1.,view_model:false,mirrored:false,shell:None});
+        scene.studios.push(gs_render::StudioDraw{model:*handle,bones:pose.bones,origin:position.to_array(),light:gs_render::StudioLight::FULLBRIGHT,local_lights:Vec::new(),body:0,skin:0,rendermode:RenderMode::Normal,blend:1.,view_model:false,mirrored:false,shell:None,tint:None});
         if local{local_markers.push(json!({"time":t,"source":"recordedLocalPrediction","model":e["model"],"viewModel":e["viewModel"],"attachment":e["attachment"],"rightHand":right,"estimatedAttachment":true,"estimatedTrajectory":true,"origin":origin.to_array(),"position":position.to_array()}));}
     }
     json!(local_markers)
@@ -647,7 +647,7 @@ pub fn recorded_tents(
                     let pose=gs_studio::pose::setup_bones(model,&gs_studio::pose::AnimState::default(),&rotation,&gs_studio::pose::PoseParams{time:view.time,interpolate:false,mirror:false});
                     if pose.bones.is_empty(){continue;}
                     let light=renderer.studio_light(&gs_render::studio::LightTarget{origin:tent.origin,effects:0,model_flags:model.flags,renderfx:0,iuser4:0},&view.light_styles,sky_color,sky_vec,&[]).unwrap_or(gs_render::StudioLight::FULLBRIGHT);
-                    scene.studios.push(gs_render::StudioDraw{model:*handle,bones:pose.bones,origin:tent.origin,light,local_lights:Vec::new(),body:tent.body,skin:tent.skin,rendermode:mode,blend,view_model:false,mirrored:false,shell:None});
+                    scene.studios.push(gs_render::StudioDraw{model:*handle,bones:pose.bones,origin:tent.origin,light,local_lights:Vec::new(),body:tent.body,skin:tent.skin,rendermode:mode,blend,view_model:false,mirrored:false,shell:None,tint:None});
                     if kind=="recordedBrass"{brass_count+=1;}else{fragment_count+=1;}
                 }
             }
@@ -685,7 +685,7 @@ pub fn recorded_corpses(
         let pose=gs_studio::pose::setup_bones(model,&state,&rotation,&gs_studio::pose::PoseParams{time:view.time,interpolate:true,mirror:false});
         if pose.bones.is_empty(){continue;}
         let light=renderer.studio_light(&gs_render::studio::LightTarget{origin,effects:0,model_flags:model.flags,renderfx:0,iuser4:0},&view.light_styles,sky_color,sky_vec,&[]).unwrap_or(gs_render::StudioLight::FULLBRIGHT);
-        scene.studios.push(gs_render::StudioDraw{model:*handle,bones:pose.bones,origin,light,local_lights:Vec::new(),body:number(e,"body")as i32,skin:0,rendermode:RenderMode::Normal,blend:1.,view_model:false,mirrored:false,shell:None});
+        scene.studios.push(gs_render::StudioDraw{model:*handle,bones:pose.bones,origin,light,local_lights:Vec::new(),body:number(e,"body")as i32,skin:0,rendermode:RenderMode::Normal,blend:1.,view_model:false,mirrored:false,shell:None,tint:None});
         rows.push(json!({"slot":e["slot"],"origin":origin,"angles":angles,"sequence":sequence,"animtime":animtime,
             "model":e["model"],"time":time,"positionSource":"ClCorpse","settlingReconstructed":false}));
     }

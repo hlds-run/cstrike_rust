@@ -29,7 +29,7 @@ export function createPhotoMode({viewer,surface,toggle,getCamera,getMap,getTarge
  const tabbar=el("div",{id:"photoTabs",class:"photo-tabs",role:"tablist","aria-label":"Photo settings","aria-orientation":"horizontal"}),pages={},tabs={};
  function tab(id,label){
   const selected=id==="camera",tabId="photoTab-"+id,pageId="photoPage-"+id;
-  const b=button("",()=>selectTab(id),{id:tabId,class:"photo-tab",role:"tab","data-photo-tab":id,"aria-selected":String(selected),"aria-controls":pageId,tabindex:selected?"0":"-1"});
+  const b=button("",()=>selectTab(id),{id:tabId,class:id==="gif"?"photo-tab photo-tab-destination":"photo-tab",role:"tab","data-photo-tab":id,"aria-selected":String(selected),"aria-controls":pageId,tabindex:selected?"0":"-1"});
   b.append(photoTabGlyph(id),el("span",{class:"photo-tab-label"},label));tabbar.append(b);tabs[id]=b;
   const page=el("div",{id:pageId,class:"photo-settings-page",role:"tabpanel","data-photo-page":id,"aria-labelledby":tabId,tabindex:"0"});page.hidden=!selected;pages[id]=page;return page;
  }

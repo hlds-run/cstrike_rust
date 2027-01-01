@@ -1,7 +1,7 @@
 # Replay Lab — developer reference
 
 An independent browser adapter for [moondev10/cstrike_rust](https://github.com/moondev10/cstrike_rust),
-pinned at `1a5d346ad94e904e6411af10c9c466e40eaab69a`. Upstream copyright and MIT license are preserved. The Git submodule `upstream/` points to our independent [source mirror](https://github.com/hlds-run/cstrike-rust-upstream).
+pinned at `d2b5877a93f32845e8fef32307737c79e61b73bc`. Upstream copyright and MIT license are preserved. The Git submodule `upstream/` points to our independent [source mirror](https://github.com/hlds-run/cstrike-rust-upstream).
 
 Replay Lab is maintained in [hlds-run/replay-lab](https://github.com/hlds-run/replay-lab).
 Open the canonical site at [hlds-run.github.io/replay-lab/](https://hlds-run.github.io/replay-lab/). The former cstrike_rust URL redirects with its replay parameters intact.
@@ -184,7 +184,7 @@ commands are executed. Browser audio starts only after a user gesture.
 
 Run `./scripts/materialize-source.sh /path/to/worktree` to reconstruct the
 pinned engine plus the organized browser sources without editing the existing checkout.
-The script refuses to overwrite a nonempty directory. It applies `patches/engine.patch` to existing upstream files and overlays the Replay Lab-owned Rust source in `src/engine`; `src/browser` is staged into the temporary flat `web/` build layout. Install Rust 1.96 and
+The script refuses to overwrite a nonempty directory. It applies `patches/engine.patch` to existing upstream files and overlays the Replay Lab-owned Rust source in `src/engine`; `src/browser` is staged into the temporary flat `web/` build layout. Install Rust 1.101.0 and
 the `wasm32-unknown-unknown` target, plus wasm-bindgen-cli 0.2.130:
 
 ```sh
@@ -1229,6 +1229,45 @@ This path and an initialized submodule both work without a network connection.
 The mirror's current `main` is not used as a floating build dependency.
 
 Photo Mode uses an icon-and-label tablist (Camera, Path, Lens, Grade, Clip).
-Selected tabs have a distinct accent indicator; arrow keys and Home/End
+Chevron separators present the workspace as a non-blocking workflow, with Clip marked as the final export destination. Selected tabs have a distinct accent indicator; arrow keys and Home/End
 navigate within the tablist without triggering timeline or camera commands.
 Coarse-pointer targets are sized for touch.
+
+
+## Upstream engine update: 31 December 2026
+
+The pinned engine was advanced from `1a5d346ad94e904e6411af10c9c466e40eaab69a`
+to `d2b5877a93f32845e8fef32307737c79e61b73bc` through the independent mirror.
+The original pinned history remains accessible via its preservation ref and the
+offline bundle. The update keeps upstream parser bounds, animated texture batches,
+and lighting/render fixes. The browser-specific X-ray/PVS and FrameEncoder
+integration was adapted rather than replacing upstream code. WebAssembly uses a
+single-threaded frame-encoding path instead of attempting native threads with
+non-Send GPU objects. The native renderer still uses the upstream threaded path.
+
+Regression gate: 123 targeted native tests, both WASM renderer targets and decoder
+built from the updated source, exact decoded receipts on five fixtures (HLTV
+Dust II, POV, Goldbhop, synthetic extended DeathMsg, full Half-Life Crossfire),
+and browser checks for X-ray, Sound ESP, camera paths, MP4 export, jump inspection,
+HLTV jump cues and aim history. Full native client linking was not part of this
+browser application verification (the local environment lacks ALSA development
+headers). For future engine changes, CI runs `scripts/check-engine.sh` before
+the Pages deployment; ordinary UI-only releases use the quicker release checks.
+
+
+### Fast Half-Life smoke fixture
+
+For iterative browser checks, create an 80-second local prefix rather than
+decoding the full 39:58 Crossfire recording every time:
+
+```sh
+node tools/diagnostics/trim-hldemo.mjs /path/to/crossfire.dem /tmp/crossfire-smoke.dem 80
+```
+
+The utility retains the original loading section and complete playback records,
+adds a correctly framed terminator and updates the DEM directory. It never
+modifies the original. The 4,047,100-byte local prefix preserves the same server
+map CRC, 6,888 recorded entity frames and the player selection used by the
+smoke test. Run the staged `test-half-life-smoke-browser.mjs` with local
+fixture, BSP, WAD and visual asset paths; the complete HLTV fixture is reserved
+for occasional engine-level regression. No demo copy is committed.
