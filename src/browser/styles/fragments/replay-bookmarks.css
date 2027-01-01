@@ -1,0 +1,9 @@
+#viewer .layout-panel #bookmarkNote,#viewer .review-bookmark textarea {width:100%;min-width:0;box-sizing:border-box;resize:vertical;min-height:44px;background:#111a23;color:#dce7f1;border:1px solid #405369;border-radius:4px;padding:7px;font:12px/1.35 system-ui;}
+#viewer .review-bookmark-list {display:grid;gap:6px;max-height:300px;overflow:auto;overscroll-behavior:contain;}
+#viewer .review-bookmark {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:5px 8px;padding:6px;background:#101821;border:1px solid #314151;border-radius:5px;}
+#viewer .review-bookmark textarea,#viewer .bookmark-actions {grid-column:1/-1;}
+#viewer .bookmark-actions {display:flex;justify-content:flex-end;gap:5px;}
+#viewer .review-bookmark button {font-size:11px;min-height:30px;}
+#viewer .bookmark-time {font-variant-numeric:tabular-nums;color:#d6b8ff;}
+#viewer #timelineRail .review-bookmark-marker {position:absolute;z-index:5;bottom:2px;transform:translateX(-50%);width:7px;min-width:7px;height:7px;min-height:7px;border-radius:50%;border:1px solid #fff;background:#b88ce5;padding:0;display:none;}
+#viewer[data-profile="review"] #timelineRail .review-bookmark-marker {display:block;}

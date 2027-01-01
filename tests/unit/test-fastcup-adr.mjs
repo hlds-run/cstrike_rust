@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import {FastcupAdrIndex,parseFastcupDamage,adrText} from "../../src/browser/hud/replay-fastcup-adr.js";
+const meta={hltv:false,localSlot:3};
+const score=(t,x,y,sender=33)=>({time:t,kind:"chat",source:"SayText",sender,format:"%s",args:[`\x01[\x03FASTCUP\x01] Alpha [${x} - ${y}] Bravo`]});
+const damage=(t,i,n,source="TextMsg")=>({time:t,kind:"chat",source,sender:source==="TextMsg"?null:3,destination:3,format:"%s",args:[`(${n} with ${n?2:0}) damage, (0 with 0) taken, enemy ${i} (0HP)\n`]});
+const block=(t,nums)=>nums.map((n,i)=>damage(t,i,n));
+const a=[score(10,1,0),...block(15,[0,100,100,67,81]),score(20,1,1),...block(25,[0,0,0,0,0]),score(30,2,1),...block(35,[100,0,0,0]),score(40,2,2),...block(40,[1,2,3,4,5]),score(42,0,0),score(50,1,0),...block(55,[3,3,3,3,3])];
+const idx=new FastcupAdrIndex(meta,a);assert.equal(idx.slot,3);assert.equal(idx.hasReports,true);assert.equal(idx.at(14),null);assert.equal(idx.at(15).value,348);assert.equal(idx.at(25).value,174);assert.equal(idx.at(30).partial,true);assert.equal(idx.at(35).count,2);assert.equal(idx.at(40).count,3);assert.equal(idx.at(40).completed,4);assert.equal(adrText(idx.at(40)),"121.0*");assert.equal(idx.at(42),null);assert.equal(idx.at(55).value,15);
+assert.deepEqual(idx.at(15),new FastcupAdrIndex(meta,a).at(15),"seek determinism");
+assert.equal(new FastcupAdrIndex({hltv:true,localSlot:3},a).hasReports,false);
+assert.equal(new FastcupAdrIndex(meta,[score(10,1,0,2),...block(15,[1,2,3,4,5])]).hasReports,false,"player cannot supply server score");
+assert.equal(parseFastcupDamage(damage(15,1,20,"SayText")),null,"player chat cannot forge private report");
+assert.equal(new FastcupAdrIndex(meta,block(15,[1,2,3,4,5])).hasReports,false,"no FASTCUP server score");
+assert.equal(new FastcupAdrIndex(meta,[score(10,1,0),...block(15,[1,2,3,4,5]),damage(15,1,25)]).hasReports,false,"conflicting opponent receipt");
+assert.equal(new FastcupAdrIndex(meta,[score(10,1,0),...block(15,[1,2,3,4,5]),damage(15,1,2)]).at(15).value,15,"exact duplicate ignored");
+assert.equal(new FastcupAdrIndex(meta,[score(10,1,0),...block(40,[1,2,3,4,5])]).hasReports,false,"too late for known score");
+console.log("PASS owner-only FASTCUP server receipts, complete/partial/zero rounds, late-report clock, dedup and restart");

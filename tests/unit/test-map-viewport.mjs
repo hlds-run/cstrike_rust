@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {MapViewport,MAP_ZOOM_MAX} from '../../src/browser/radar/replay-map-viewport.js';
+const cam=new MapViewport();
+const base=(w,h)=>Object.assign(p=>[w/2+(p[0]-400)*.25,h/2-(p[1]+200)*.25],{scale:.25,center:[400,-200]});
+const near=(a,b)=>a.forEach((v,i)=>assert(Math.abs(v-b[i])<1e-8));
+let p=cam.sync(base(1000,600),1000,600,null);near(p([400,-200]),[500,300]);
+const at=[730,114],anchor=cam.world(...at);
+assert(cam.zoomAt(3,...at));near(cam.project(anchor),at);
+cam.pan(49,-32);near(cam.project(anchor),[779,82]);
+cam.followPlayer(true);p=cam.sync(base(1000,600),1000,600,[42,96]);near(p([42,96]),[500,300]);
+p=cam.sync(base(1000,600),1000,600,[55,123]);near(p([55,123]),[500,300]);
+p=cam.sync(base(390,640),390,640,null);near(p([55,123]),[195,320]);
+cam.pan(10,20);assert(!cam.follow);near(cam.project([55,123]),[205,340]);
+cam.zoomAt(100,195,320);assert.equal(cam.zoom,MAP_ZOOM_MAX);
+cam.fit();p=cam.sync(base(390,640),390,640,null);near(p([400,-200]),[195,320]);assert.equal(cam.zoom,1);
+cam.reset();assert.equal(cam.base,null);assert(!cam.zoomAt(2,0,0));
+console.log('PASS anchored zoom, drag, follow, resize, fit, bounds and reset');

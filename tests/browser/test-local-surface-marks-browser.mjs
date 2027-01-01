@@ -1,0 +1,51 @@
+import {chromium} from 'playwright';
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import {examples} from '../../src/browser/playback/replay-examples.js';
+const {REPLAY_CATALOG,REPLAY_ASSETS,REPLAY_BSP,REPLAY_WAD,REPLAY_URL}=process.env;
+assert(REPLAY_CATALOG&&REPLAY_ASSETS&&REPLAY_BSP&&REPLAY_WAD);
+const url=REPLAY_URL||'http://127.0.0.1:8782/',root='https://raw.githubusercontent.com/hlds-run/goldsrc-builds/web-assets-v1/stock-assets/v1/';
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,args:process.env.CHROMIUM_FLAGS?.split(' ').filter(Boolean)||[]});
+const errors=[];
+try {
+ const page=await browser.newPage({viewport:{width:1440,height:900}});
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route(root+'**',async r=>{
+  const name=r.request().url().slice(root.length),file=name==='manifest.json'?REPLAY_CATALOG:name==='maps/de_dust2.bsp'?REPLAY_BSP:name==='maps/de_dust2.wad'?REPLAY_WAD:REPLAY_ASSETS+'/'+name;
+  const body=await fs.readFile(file).catch(()=>null);return r.fulfill(body?{body,headers:{'Access-Control-Allow-Origin':'*'},contentType:'application/octet-stream'}:{status:404});
+ });
+ const ex=examples[1],paths=new Map([[ex.demo.url,'/tmp/replay-example-kz.dem'],[ex.bsp.url,'/tmp/replay-example-kz.bsp'],...ex.sky.map(a=>[a.url,'/tmp/replay-example-kz-skies/'+a.url.split('/').at(-1)])]);
+ for(const [remote,local] of paths) await page.route(remote,async r=>r.fulfill({body:await fs.readFile(local),headers:{'Access-Control-Allow-Origin':'*'},contentType:'application/octet-stream'}));
+ await page.goto(new URL('?example=kz-highblock&t=753.715&slot=1&paused=1',url).href);
+ const camera=()=>page.locator('#view3d').getAttribute('data-camera-pose').then(JSON.parse);
+ const waitMarks=n=>page.waitForFunction(n=>{const el=document.querySelector('#view3d'),p=JSON.parse(el.dataset.cameraPose||'{}');return n ? p.estimatedDecalPolygons>=n : p.estimatedDecalPolygons===0;},n,{timeout:100000});
+ await waitMarks(1);
+ const first=(await camera()).estimatedDecalPolygons;
+ assert(first>0);
+ assert.equal(await page.locator('#play').getAttribute('aria-label'),'Play');
+ assert.match(await page.locator('#bulletMarksHint').textContent(),/2 estimated placements/);
+ const settings=page.locator('#observerSettings');
+ await settings.locator('summary').click();
+ await page.locator('#bulletMarks').selectOption('recorded');
+ await waitMarks(0);
+ await page.locator('#bulletMarks').selectOption('estimated');
+ await waitMarks(first);
+ await settings.locator('summary').click();
+ const seek=async time=>{
+  await page.locator('#seek').evaluate((e,t)=>{e.value=String(t);e.dispatchEvent(new Event('input',{bubbles:true}));},time);
+  await page.waitForFunction(t=>Math.abs(Number(document.querySelector('#view3d').dataset.replayFrameTime)-t)<.15,time,{timeout:30000});
+ };
+ await seek(755.7);await waitMarks(0);
+ await seek(756.8);await waitMarks(first+1);
+ const two=(await camera()).estimatedDecalPolygons;
+ assert(two>first);
+ await settings.locator('summary').click();
+ await page.locator('#gpuBackend').selectOption('webgl2');
+ await page.waitForFunction(()=>document.querySelector('#view3d').dataset.backend==='webgl2',null,{timeout:100000});
+ await waitMarks(two);
+ await settings.locator('summary').click();
+ await page.setViewportSize({width:390,height:844});await waitMarks(two);
+ await page.screenshot({path:'/tmp/replay-local-mark-mobile.png'});
+ console.log('PASS actual KZ projection HUD, first and second marks, Recorded only, rewind, WebGPU/WebGL2 and mobile',first,two);
+ assert.deepEqual(errors,[]);
+} finally {await browser.close();}

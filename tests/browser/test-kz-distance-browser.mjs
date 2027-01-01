@@ -1,0 +1,47 @@
+import {chromium} from "playwright";
+import assert from "node:assert/strict";
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM,args:["--no-sandbox","--disable-dev-shm-usage","--enable-unsafe-swiftshader","--use-angle=swiftshader"]});
+try{
+ const page=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+ const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ await page.route("https://raw.githubusercontent.com/hlds-run/goldsrc-builds/**",r=>r.fulfill({status:404}));
+ await page.goto(process.env.REPLAY_URL);
+ await page.locator("#demo").setInputFiles(process.env.REPLAY_DREWBIE);await page.waitForFunction(()=>!document.querySelector("#protocolToggle").disabled,null,{timeout:90000});
+ const seek=async t=>page.locator("#seek").evaluate((e,t)=>{e.value=t;e.dispatchEvent(new Event("input",{bubbles:true}));},t);
+ if(process.env.REPLAY_DREWBIE_BSP){await page.locator("#bsp").setInputFiles(process.env.REPLAY_DREWBIE_BSP);await page.waitForFunction(()=>!document.querySelector("#view3").disabled,null,{timeout:90000});}
+ await seek(511.0);await page.locator("#profile-review").click();await page.locator("#observerSettings>summary").click();await page.locator("#control-tab-review").click();
+ const group=page.locator("details[data-review-group=jumps]");if(!(await group.evaluate(e=>e.open)))await group.locator("summary").click();
+ await page.locator("#jumpOverlayToggle").check();await page.locator("#controlPanelClose").click();
+ const compact=page.locator("#jumpCompact");await page.waitForFunction(()=>document.querySelector("#jumpCompact")?.innerText.includes("256.78"));
+ assert.match(await compact.innerText(),/DOUBLE COUNTJUMP/);assert.match(await compact.innerText(),/Block 250/);
+ assert.equal(await compact.locator("[data-distance-source]").getAttribute("data-distance-source"),"recorded");
+ await page.setViewportSize({width:390,height:844});await compact.waitFor();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ await page.screenshot({path:"/tmp/kz-dcj-compact.png"});
+ await compact.locator("#jumpCompactDetails").click();const detail=page.locator("#jumpInspector");await page.waitForFunction(()=>document.querySelector("#jumpInspector")?.innerText.includes("256.78"));
+ assert.match(await detail.innerText(),/Double CountJump/);assert.match(await detail.innerText(),/Block · HUD\s+250/);assert.match(await detail.innerText(),/Center travel 224\.78/);
+ const chart=detail.locator(".jump-chart svg");
+ const readActions=field=>chart.locator(`[data-action=${field}][data-state=active]`).evaluateAll(es=>es.map(e=>({start:+e.dataset.start,end:+e.dataset.end})));
+ const ducks=await readActions("duck"),jumps=await readActions("jump"),ground=await readActions("ground");
+ assert(ducks.filter(p=>p.start<510.2011).length>=2,JSON.stringify(ducks));assert(jumps.length>=2);assert(ground.length>=3);
+ assert(await chart.locator("[data-phase=preparation]").count()===1);
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ const slider=page.locator("#jumpGraph");
+ await slider.focus();await page.keyboard.press("Home");
+ const clock=+await page.locator("#seek").inputValue();assert(Math.abs(clock-509.21)<.03,clock);
+ assert.match(await detail.locator(".jump-sample").textContent(),/^-9\d\d ms/);
+ await page.waitForTimeout(300);
+ await slider.focus();await page.keyboard.press("Period");
+ await page.waitForFunction(()=>+document.querySelector("#jumpGraph").getAttribute("aria-valuenow")>0);
+ await page.keyboard.press("Comma");await page.waitForFunction(()=>+document.querySelector("#jumpGraph").getAttribute("aria-valuenow")===0);
+ await page.locator("#jumpLoop").click();assert.match(await page.locator("#reviewLoopStatus").textContent(),/1\.7\d+ s/);
+ await page.waitForTimeout(300);
+ await page.setViewportSize({width:1440,height:900});await detail.locator(".jump-inspector-body").evaluate(e=>e.scrollTop=0);await page.waitForTimeout(100);await page.screenshot({path:"/tmp/kz-dcj-inspector.png"});
+ await page.locator("#jumpPrev").click();await page.waitForFunction(()=>document.querySelector("#jumpInspector")?.innerText.includes("251.20"));
+ assert.match(await detail.innerText(),/LongJump/);assert.match(await detail.innerText(),/Block · HUD\s+249/);
+ await page.locator("#jumpPrev").click();await page.waitForFunction(()=>document.querySelector("#jumpInspector")?.innerText.includes("251.91"));
+ assert.match(await detail.innerText(),/Block · HUD\s+248/);
+ await page.screenshot({path:"/tmp/kz-lj-inspector.png"});
+ await page.locator("#jumpInspectorClose").click();await seek(511.60);await page.waitForFunction(()=>document.querySelector("#jumpCompact")?.querySelector("[data-distance-source=estimated]"));
+ assert.match(await compact.innerText(),/≈193\.15/);assert.doesNotMatch(await compact.innerText(),/Block 250/);
+ assert.deepEqual(errors,[]);console.log("PASS actual Drewbie compact/mobile and expanded DCJ 256.78 / block 250; prev LJ block 248; no block on unreported bhop");
+}finally{await browser.close();}

@@ -29,5 +29,7 @@ else
 fi
 git -C "$dest" checkout --quiet --detach FETCH_HEAD
 test "$(git -C "$dest" rev-parse HEAD)" = "$revision"
-git -C "$dest" apply --check --unidiff-zero "$repo/source.patch"
-git -C "$dest" apply --unidiff-zero "$repo/source.patch"
+git -C "$dest" apply --check --unidiff-zero "$repo/patches/engine.patch"
+git -C "$dest" apply --unidiff-zero "$repo/patches/engine.patch"
+
+node "$repo/scripts/browser-layout.mjs" stage "$repo" "$dest"

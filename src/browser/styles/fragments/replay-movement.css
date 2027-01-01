@@ -1,0 +1,45 @@
+/* Optional Review-only telemetry; no transport button and no canvas resize. */
+#viewer .movement-telemetry{position:absolute;right:calc(9px + var(--movement-roster-width,0px));--movement-bottom:10px;bottom:min(calc(var(--movement-bottom) + var(--movement-roster,0px)),max(4px,calc(100% - var(--movement-panel-height,232px) - 4px)));z-index:6;box-sizing:border-box;width:min(28%,214px,max(124px,calc(50% - var(--movement-roster-width,0px) - 18px)));max-height:calc(100% - 8px);overflow:hidden;padding:7px 8px;color:#e3edf6;background:#101b28ed;border:1px solid #40596e;border-radius:6px;box-shadow:0 5px 16px #0005;font:11px/1.2 system-ui;font-variant-numeric:tabular-nums;pointer-events:none;text-align:left;}
+#viewer .movement-telemetry[hidden],#viewer:not([data-profile="review"]) .movement-telemetry,#viewer[data-hud-mode="clean"] .movement-telemetry{display:none!important;}
+#viewer .movement-head{display:flex;align-items:center;justify-content:space-between;gap:4px;}
+#viewer .movement-head strong{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:#adc8de}
+#viewer .movement-source{font-size:9px;color:#8ce4b5;white-space:nowrap}
+#viewer .movement-telemetry[data-source="derived"] .movement-source{color:#f3c477}
+#viewer .movement-telemetry[data-source="unavailable"] .movement-source{color:#a7b5c3}
+#viewer .movement-name{color:#a6bacb;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:2px 0 5px}
+#viewer .movement-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 6px}
+#viewer .movement-metrics>div{display:grid;align-content:start;min-width:0;gap:1px}
+#viewer .movement-metrics small{font-size:9px;color:#a6b9ca}
+#viewer .movement-metrics b{font-size:11px;color:#eaf3fb;overflow-wrap:anywhere;line-height:1.15}
+#viewer .movement-primary b{font-size:20px;letter-spacing:-.03em;color:#a9defb}
+#viewer [data-movement-value="fog"][data-quality="good"]{color:#82e6a8}
+#viewer [data-movement-value="fog"][data-quality="fair"]{color:#f4ce69}
+#viewer [data-movement-value="fog"][data-quality="poor"]{color:#ff7777}
+#viewer [data-movement-value="fog"][data-quality="unknown"]{color:#a6bacb}
+#viewer .movement-graph{display:block;width:100%;height:28px;margin:4px 0}
+#viewer .movement-guide{stroke:#3a4d5e;stroke-width:.7;fill:none;stroke-dasharray:3 3}
+#viewer .movement-plot{stroke:#83d9ec;stroke-width:1.4;vector-effect:non-scaling-stroke;fill:none}
+#viewer .movement-footer,#viewer .movement-note{display:block;color:#abc0d0;font-size:9px;line-height:1.25}
+#viewer .movement-note{color:#8fa4b6;margin-top:3px}
+#viewer .movement-telemetry[data-source="unavailable"] .movement-metrics,#viewer .movement-telemetry[data-source="unavailable"] .movement-graph,#viewer .movement-telemetry[data-source="unavailable"] .movement-footer{display:none;}
+#viewer:is(:fullscreen,.immersive) .movement-telemetry{--movement-bottom:calc(var(--hud-controls,70px) + 10px);}
+#viewer:is(:fullscreen,.immersive)[data-controls-idle="true"] .movement-telemetry{--movement-bottom:max(8px,env(safe-area-inset-bottom));}
+@media (max-width:700px) and (orientation:portrait){
+ #viewer .movement-telemetry,#viewer:is(:fullscreen,.immersive) .movement-telemetry,#viewer:is(:fullscreen,.immersive)[data-controls-idle="true"] .movement-telemetry{bottom:5px;right:5px;width:min(43%,156px);padding:4px 5px}
+ #viewer .movement-metrics{gap:3px}
+ #viewer .movement-primary b{font-size:16px}
+ #viewer .movement-metrics b{font-size:9px}
+ #viewer .movement-metrics small,#viewer .movement-head strong,#viewer .movement-source,#viewer .movement-name,#viewer .movement-footer,#viewer .movement-note{font-size:8px}
+ #viewer .movement-metrics>div:nth-child(5),#viewer .movement-metrics>div:nth-child(6){display:none}
+ #viewer .movement-graph{height:16px;margin:3px 0}
+}
+@media (orientation:landscape) and (max-width:1000px) and (max-height:480px){
+ #viewer .movement-telemetry{width:min(27%,164px);padding:4px 5px;right:calc(max(5px,env(safe-area-inset-right)) + var(--movement-roster-width,0px));--movement-bottom:5px}
+ #viewer:is(:fullscreen,.immersive) .movement-telemetry,#viewer:is(:fullscreen,.immersive)[data-controls-idle="true"] .movement-telemetry{--movement-bottom:calc(var(--mobile-hud-bottom,5px) + 5px)}
+ #viewer .movement-primary b{font-size:16px}
+ #viewer .movement-metrics{gap:3px}
+ #viewer .movement-metrics b{font-size:9px}
+ #viewer .movement-metrics small,#viewer .movement-head strong,#viewer .movement-source,#viewer .movement-name,#viewer .movement-footer,#viewer .movement-note{font-size:8px}
+ #viewer .movement-metrics>div:nth-child(5),#viewer .movement-metrics>div:nth-child(6){display:none}
+ #viewer .movement-graph{height:14px;margin:3px 0}
+}

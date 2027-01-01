@@ -1,0 +1,8 @@
+import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {readDemoFileMetadata,demoMetadataRows} from '../../src/browser/playback/replay-demo-metadata.js';
+const header=new ArrayBuffer(544),h=new DataView(header),bytes=new Uint8Array(header);bytes.set(new TextEncoder().encode('HLDEMO'),0);bytes.set(new TextEncoder().encode('de_train'),16);bytes.set(new TextEncoder().encode('cstrike'),276);h.setInt32(8,5,true);h.setInt32(12,48,true);h.setInt32(540,550,true);
+const dir=new ArrayBuffer(96),d=new DataView(dir);d.setInt32(0,1,true);d.setInt32(4,1,true);d.setFloat32(80,10,true);d.setInt32(84,101,true);d.setInt32(88,544,true);d.setInt32(92,6,true);
+let file=new Blob([header,new Uint8Array(6),dir]);let info=await readDemoFileMetadata(file);assert.equal(info.header.demoProtocol,5);assert.equal(info.header.networkProtocol,48);assert.equal(info.header.map,'de_train');assert.equal(info.directory.declaredPlaybackFrames,101);
+const rows=Object.fromEntries(demoMetadataRows({hltv:true,map:'de_train',start:100,end:110,frames:101},info));assert.equal(rows['Recorded frame rate (avg)'],'10.00 /s');assert.equal(rows['Client FPS'],'Not established from DEM metadata');assert.equal(rows['Playback duration'],'0:10');
+assert.equal((await readDemoFileMetadata(new Blob([new Uint8Array(544)]))).header,null);
+const fixture=process.env.REPLAY_DEMO; if(fixture){const b=await fs.readFile(fixture);const real=await readDemoFileMetadata(new Blob([b]));assert.equal(real.header.demoProtocol,5);assert.equal(real.header.networkProtocol,48);assert.equal(real.bytes,b.length);assert(real.directory.declaredPlaybackFrames>0);console.log('Real header verified',real);}
+console.log('PASS metadata bounds, actual bytes/protocol, decoded cadence is not FPS');

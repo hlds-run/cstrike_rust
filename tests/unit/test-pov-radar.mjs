@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';import {radarActors} from '../../src/browser/radar/replay-radar.js';
+const actor={slot:1,origin:[0,0,0],angles:[0,0,0],team:'CT'},other={slot:2,origin:[0,1,2]},pov={slot:1,viewEntity:1,simulationOrigin:[42,50,100],angles:[0,90,0],health:100};
+const frame={players:[actor,other],pov};
+assert.deepEqual(radarActors(frame)[0],{...actor,origin:[42,50,100],angles:[0,90,0],name:'Recorded POV',health:100,solid:2});
+assert.equal(radarActors(frame)[1],other);assert.deepEqual(actor.origin,[0,0,0]);
+assert.deepEqual(radarActors({players:[other],pov})[0].origin,pov.simulationOrigin);
+assert.equal(radarActors({...frame,pov:{...pov,viewEntity:2}}),frame.players);
+assert.equal(radarActors({...frame,pov:{...pov,intermission:true}}),frame.players);
+assert.equal(radarActors({players:frame.players}),frame.players);
+console.log('PASS local simulation position in radar, no substitution for HLTV or remote/intermission camera');

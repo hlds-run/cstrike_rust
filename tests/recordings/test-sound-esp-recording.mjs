@@ -1,0 +1,8 @@
+import {Replay,initSync} from '../../src/browser/playback/pkg/cstrike_web.js';import fs from 'node:fs';import assert from 'node:assert/strict';import {SoundEspIndex,visibleSoundEsp} from '../../src/browser/audio/replay-sound-esp.js';import {recordedModelAngles} from '../../src/browser/review/replay-aim-history.js';
+initSync({module:fs.readFileSync(new URL('../../src/browser/playback/pkg/cstrike_web_bg.wasm',import.meta.url))});for(const [file,t,slot,want] of [[process.env.REPLAY_HLTV,109.375,9,['step','shot']],[process.env.REPLAY_POV,4948.98486328125,13,['flash','grenade']]]){
+ assert(file);const r=new Replay(fs.readFileSync(file));while(!r.step(4096)){};const m=JSON.parse(r.metadata()),sounds=JSON.parse(r.sound_events()),idx=new SoundEspIndex(sounds),f=JSON.parse(r.frame(t));const p=m.hltv?f.players.find(p=>p.slot===slot):f.pov;
+ const camera=m.hltv?{origin:p.origin.map((v,i)=>v+(i===2?(p.hull===1?12:17):0)),angles:recordedModelAngles(p.angles),fov:p.fov??90}:{origin:p.origin,angles:p.angles,fov:p.fov??90};
+ const active=idx.at(t),visible=visibleSoundEsp(active,camera,1390,567);for(const type of want)assert(visible.some(e=>e.category===type),type);
+ for(const row of active){assert(row.time<=t&&t-row.time<1.15);assert(sounds.some(e=>e.time===row.time&&e.entity===row.entity&&e.path===row.path&&JSON.stringify(e.origin)===JSON.stringify(row.origin)));}
+ assert.equal(idx.at(t,t+.001).length,0);assert.deepEqual(idx.at(t),active);assert(idx.events.every(e=>!e.path.includes('/radio/')&&['packet','recordedScript'].includes(e.source)));
+ console.log('PASS',m.hltv?'HLTV':'POV',idx.events.length,'actual positional cues',visible.map(e=>e.category));r.free();}

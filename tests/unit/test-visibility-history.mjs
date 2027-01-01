@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import {createWorldVisibility,collectVisibilitySamples,summarizeVisibility} from "../../src/browser/review/replay-visibility-history.js";
+// Synthetic BSP: x >= 0 is solid; x < 0 is empty; world hull 0 is root.
+const bytes=new Uint8Array(124+20+24+56+64),d=new DataView(bytes.buffer);
+function lump(i,o,n){d.setInt32(4+8*i,o,true);d.setInt32(8+8*i,n,true);}
+d.setInt32(0,30,true);lump(1,124,20);lump(5,144,24);lump(10,168,56);lump(14,224,64);
+d.setFloat32(124,1,true);d.setInt16(148,-1,true);d.setInt16(150,-2,true);d.setInt32(168,-2,true);d.setInt32(196,-1,true);d.setInt32(260,0,true);
+const world=createWorldVisibility(bytes);
+assert.equal(world.trace([-9,0,0],[-1,0,0]),true);
+assert.equal(world.trace([-9,0,0],[1,0,0]),false);
+assert.equal(world.trace([1,0,0],[-9,0,0]),false);
+assert.equal(world.trace([NaN,0,0],[1,0,0]),null);
+const player=(slot,origin,angles=[0,0,0],name="P"+slot)=>({slot,name,origin,angles,hull:0,solid:2});
+const row=t=>({time:t,roundResetTime:1,players:[player(1,[-100,0,0]),player(2,[-25,0,0]),player(3,[25,0,0]),player(4,[-150,0,0])],roster:[1,2,3,4].map(slot=>({slot,userId:slot}))});
+const rows=[1,1.1,1.2,1.3].map(row);
+rows[0].players=rows[0].players.filter(p=>p.slot!==2);
+const stateAt=()=>({teams:{1:"CT",2:"TERRORIST",3:"TERRORIST",4:"TERRORIST"},fov:{1:90},health:{}});
+const r=summarizeVisibility(rows,{world,slot:1,stateAt,shots:[{slot:1,fire:true,time:1.22}],start:1,time:1.3});
+assert.equal(r.available,true);assert.equal(r.source,"Model-derived eye");
+const t=r.results.find(p=>p.slot===2);assert.equal(t.samples[0].state,"missing");assert.equal(t.latest,"cone");assert.equal(t.firstCone,1.1);assert.equal(t.shot,1.22);
+assert.equal(r.results.find(p=>p.slot===3).latest,"blocked");
+assert.equal(r.results.find(p=>p.slot===4).latest,"clear");
+const cut=[row(1),{...row(1.1),roundResetTime:2}, {...row(1.2),roundResetTime:2}];
+assert.deepEqual(summarizeVisibility(cut,{world,slot:1,stateAt,start:1,time:1.2}).sampleTimes,[1.1,1.2]);
+const unknown=summarizeVisibility(rows,{world,slot:1,stateAt:()=>({teams:{}}),start:1,time:1.3});
+assert.equal(unknown.available,false);
+const decoder={adjacent_frame_time(t){return Math.floor(t*20)/20;},frame(t){return JSON.stringify({...row(t),sampleTime:t,effects:["omitted"]});}};
+const samples=collectVisibilitySamples(decoder,{time:4,start:1,slot:1});
+assert(samples.length<=31&&samples.length>=29);assert(!("effects" in samples[0]));assert(samples.every((r,i)=>i===0||r.time>samples[i-1].time));
+console.log("PASS exact hull traversal, cone, absent player, shot receipt, round boundary and bounded stored samples");
