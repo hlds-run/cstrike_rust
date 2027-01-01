@@ -80,7 +80,7 @@ A cinema-first layout keeps the recording central, with analysis tools, layers a
 
 ## Compatibility
 
-Replay Lab targets GoldSrc demo playback. Counter-Strike 1.6 HLTV/POV and KZ/bhop are the most extensively tested recordings. Other GoldSrc games and mods depend on demo protocol compatibility, available map/assets, and game-specific messages. WebGPU and WebGL2 rendering are supported where available.
+Replay Lab targets GoldSrc demo playback. Counter-Strike 1.6 HLTV/POV and KZ/bhop are the most extensively tested recordings. Half-Life Deathmatch has experimental neutral-player playback; its Crossfire HLTV example requires a direct download and local DEM/BSP/WAD import. Other GoldSrc games and mods depend on demo protocol compatibility, available map/assets, and game-specific messages. WebGPU and WebGL2 rendering are supported where available.
 
 **Developers:** [Architecture, build instructions, detailed feature reference and test notes](docs/DEVELOPMENT.md) · [Media provenance](docs/media/README.md)
 

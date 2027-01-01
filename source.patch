@@ -11264,10 +11264,10 @@ index 0000000..6d2e995
 +viewport becomes idle, not from a permanent timer. Clean hides the panel.
 diff --git a/web/app.js b/web/app.js
 new file mode 100644
-index 0000000..4685101
+index 0000000..ea1ff35
 --- /dev/null
 +++ b/web/app.js
-@@ -0,0 +1,2665 @@
+@@ -0,0 +1,2682 @@
 +import {renderClipAudio,clipAudioEvents} from "./replay-photo-audio.js";
 +import {sampleCameraPath} from "./replay-photo-keyframes.js";
 +import {createGifCameraTrack} from "./replay-photo-gif.js";
@@ -11305,7 +11305,7 @@ index 0000000..4685101
 +import {createPovAnalysis} from "./replay-pov-analysis.js";
 +import {createPlayerActions} from "./replay-player-actions.js";
 +import {updateRecordedSettings} from "./replay-recorded-settings.js";
-+import {installReplayControls,setControl,renderPlayerDetails,renderFollowDetails,appendKillWeapon,weaponGlyph,replayHeaderMode,roundOutcomeGlyph,roundOutcomeTitle,TimelineZoom,createRoundPreview} from "./replay-ui.js";
++import {installReplayControls,setControl,renderPlayerDetails,renderFollowDetails,appendKillWeapon,weaponGlyph,replayHeaderMode,genericGoldSrc,roundOutcomeGlyph,roundOutcomeTitle,TimelineZoom,createRoundPreview} from "./replay-ui.js";
 +import {DirectorTimeline} from "./replay-director.js";
 +import {examples,fetchPinned,fetchExampleDemo,mergeExampleWads,readExampleLink,examplePositionUrl} from "./replay-examples.js";
 +import { ProtocolInspector } from "./replay-inspector.js";
@@ -12293,7 +12293,7 @@ index 0000000..4685101
 +  $("shareLinkClose").onclick=()=>$("shareLinkDialog").close();
 +}
 +function setReplayHeader(meta,events=[]){
-+  povAnalysis.setType(meta);demoMetadata.update(meta,previewActive);const mode=replayHeaderMode(meta,events);$("viewer").dataset.headerMode=mode;$("povHeader").hidden=mode!=="pov";
++  povAnalysis.setType(meta);demoMetadata.update(meta,previewActive);const mode=replayHeaderMode(meta,events);$("viewer").dataset.headerMode=mode;$("povHeader").hidden=mode!=="pov";$("viewer").dataset.genericGame=String(genericGoldSrc(meta));$("povHeader").querySelector(".pov-header-label small").textContent=genericGoldSrc(meta)?(meta.gameDir.toLowerCase()==="valve"?"Half-Life · Experimental":"GoldSrc · Experimental"):"Recorded view";
 +  if(mode==="pov"){$("povMap").textContent=meta.map;$("povElapsed").textContent="00:00";$("povDuration").textContent="/ "+clock(meta.end-meta.start);}
 +}
 +$("examplesToggle").onclick=()=>setExamplesExpanded($("examplesSection").dataset.expanded!=="true");
@@ -12468,6 +12468,9 @@ index 0000000..4685101
 +    $("sprayStatus").textContent=spraySummary();
 +    updateSprayControls();
 +    events = [...m.events,...(m.localHudEvents||[])].sort((a, b) => a.time - b.time);
++    // CS-specific interpretations (including the DeathMsg headshot byte) are
++    // not transferable to other GoldSrc mods. Keep generic playback honest.
++    if(genericGoldSrc(meta))events=[];
 +    recordedMessages.setMessages(m.displayMessages||[]);fastcupAdr=new FastcupAdrIndex(meta,m.displayMessages||[]);jumpInspector?.setRecordedMessages(m.displayMessages||[]);soundEspReceipts=m.sounds||[];soundEvidence?.setRecording(soundEspReceipts,meta.start);soundEspIndex=soundEspEnabled?new SoundEspIndex(soundEspReceipts):null;soundRadar=new SoundRadarIndex(soundEspReceipts);
 +    timeline = new HudTimeline(events);radarRoundStarts=radarRoundBoundaries(timeline);radarFovIndex=new RadarFovIndex(events);bombIndex=buildBombTimeline(timeline,m.sounds||[],m.plantEvidence||[]);setReplayHeader(meta,m.events);if(!upgrading)setPlayerReady(true);if(fullscreenActive())fullscreenControlsAwake();
 +    director=new DirectorTimeline(m.directorEvents||[]);
@@ -12580,7 +12583,7 @@ index 0000000..4685101
 +  }
 +  if (m.kind === "map") {
 +    polys = m.map.polygons;
-+    radar.setMap(polys, m.map.sites || [],m.map.landmarks||[],m.map.playable,m.overviewSeeds||[],m.map.overviewDetails||[],m.map.buyZones||null);
++    radar.setMap(polys, genericGoldSrc(meta)?[]:m.map.sites || [],genericGoldSrc(meta)?[]:m.map.landmarks||[],m.map.playable,m.overviewSeeds||[],m.map.overviewDetails||[],genericGoldSrc(meta)?null:m.map.buyZones||null);
 +    mapSky = m.map.sky;
 +    matchMapCrc = !!meta?.mapCrc && m.map.mapCrc === meta.mapCrc;
 +    visibilityHistory?.setMap(mapBytes,matchMapCrc);measurement?.setMap(mapBytes,matchMapCrc);
@@ -12948,9 +12951,11 @@ index 0000000..4685101
 +    .sort((a, b) => a.slot - b.slot);
 +  const soloPov=String(!meta.hltv&&!!frame.pov&&allRows.length===1&&allRows[0].slot===frame.pov.slot);
 +  if($("viewer").dataset.soloPov!==soloPov)$("viewer").dataset.soloPov=soloPov;
-+  const rows=allRows.filter(p=>["TERRORIST","CT"].includes(p.team));
++  const generic=genericGoldSrc(meta);
++  if(generic)for(const p of allRows){const v=visible.get(p.slot);p.generic=true;p.team="UNKNOWN";p.weapon=v?.weapon??null;p.health=null;p.flags=null;p.inventory=null;p.kills=p.deaths=null;}
++  const rows=generic?allRows.filter(p=>p.visible):allRows.filter(p=>["TERRORIST","CT"].includes(p.team));
 +  scoreboardAllRows=allRows.filter(p=>p.team!=="SPECTATOR");
-+  keySlots=assignObserverKeys(rows);
++  keySlots=generic?new Map(rows.slice(0,10).map((p,i)=>{p.hotkey=String((i+1)%10);return [p.hotkey,p.slot];})):assignObserverKeys(rows);
 +  currentRows=rows;replayLayout?.updatePlayers(rows,selected);
 +  updateSprayRoster(scoreboardAllRows);
 +  for(const p of players){const row=rows.find(r=>r.slot===p.slot);p.hotkey=row?.hotkey??null;p.flashAlpha=row?.flashAlpha||0;}
@@ -12992,7 +12997,7 @@ index 0000000..4685101
 +          [...root.children].map((el) => [Number(el.dataset.slot), el]),
 +        );
 +      const keep = [];
-+      for (const p of rows.filter((p) => p.team === team)) {
++      for (const p of (generic?(team==="CT"?rows.slice(0,Math.ceil(rows.length/2)):rows.slice(Math.ceil(rows.length/2))):rows.filter(p=>p.team===team))) {
 +        let b = existing.get(p.slot);
 +        if (!b) {
 +          b = document.createElement("button");
@@ -13009,7 +13014,7 @@ index 0000000..4685101
 +          (p.slot === displayedSlot ? " selected" : "") +
 +          (p.flags !== null && p.flags & 1 ? " absent" : "") +
 +          (!p.visible ? " not-recorded" : "");
-+        b.style.setProperty("--team", team === "CT" ? "var(--ct)" : "var(--t)");
++        b.style.setProperty("--team", generic?"#b9c9d6":team === "CT" ? "var(--ct)" : "var(--t)");
 +        b.disabled = !p.visible;
 +        b.title = p.visible ? p.name : "Not recorded in this frame";
 +        b.children[0].textContent=p.hotkey??"·";
@@ -13059,7 +13064,7 @@ index 0000000..4685101
 +  // HUD names and packet equipment must not mutate the recorded render target.
 +  const followedDetails=followed?{...followed,...followedEquipment,adr:followed.slot===fastcupAdr?.slot?adr:null,weapon:followedEquipment.activeSource==="clientdata_t"&&followedEquipment.weaponId===0?null:followedEquipment.weaponName??followed.weapon,health:health[followed.slot]??followed.health,team:teams[followed.slot]??followed.team,flags:attrs[followed.slot]??followed.flags,location:state.locations[followed.slot]??null,statusIcons:state.statusIcons[followed.slot]??null,localVisual:localVisualAt(state,meta,followed,chase)}:null;
 +  setText("observedName", followed?.name || "No player recorded");
-+  renderFollowDetails($("observedStats"),followedDetails,followedStats);
++  renderFollowDetails($("observedStats"),generic&&followed?{...followed,team:"UNKNOWN",generic:true}:followedDetails,followedStats);
 +  setText(
 +    "classicTarget",
 +    followed
@@ -13232,10 +13237,15 @@ index 0000000..4685101
 +    const source=document.createElement("a");source.className="example-source";source.href=example.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Source";source.title="Public source: "+example.label;source.setAttribute("aria-label",source.title);
 +    card.append(link,source);root.append(card);
 +  }
++  const external=document.createElement("div");external.className="example-card";external.dataset.search="half-life deathmatch hldm crossfire hltv community experimental download";
++  const download=document.createElement("a");download.className="example-open";download.href="https://hldm.org/api/demos/2e5be6018b650bc0/download";download.target="_blank";download.rel="noopener noreferrer";
++  const label=document.createElement("span");label.className="example-title";const name=document.createElement("strong"),detail=document.createElement("small");
++  name.textContent="Half-Life Deathmatch · Crossfire";detail.textContent="Public HLTV · 39:58 · Download DEM, open locally (experimental)";label.append(name,detail);download.append(label);external.append(download);
++  for(const [text,href] of [["Source","https://hldm.org/en/demos/2e5be6018b650bc0/"],["BSP","https://files.hldm.org/hl/maps/crossfire.bsp"],["WAD",assetRoot+"wads/halflife.wad"]]){const a=document.createElement("a");a.className="example-source";a.textContent=text;a.href=href;a.target="_blank";a.rel="noopener noreferrer";external.append(a);}root.append(external);
 +  const updateFilter=()=>{
 +    const query=filter.value.trim().toLowerCase();let shown=0;
 +    for(const card of root.children){card.hidden=!!query&&!card.dataset.search.includes(query);if(!card.hidden)shown++;}
-+    count.textContent=shown+" of "+examples.length+" recordings";
++    count.textContent=shown+" of "+root.children.length+" recordings";
 +  };
 +  filter.addEventListener("input",updateFilter);updateFilter();
 +  const position=readExampleLink(location.search);
@@ -13631,6 +13641,13 @@ index 0000000..4685101
 +const scoreboardRoundCache=new WeakMap();
 +function updateScoreboard(){
 +  const target=$("scoreboardRows"),table=$("scoreboard");if(!target||!table||table.hidden)return;
++  if(genericGoldSrc(meta)){
++    const rows=scoreboardAllRows.slice().sort((a,b)=>a.slot-b.slot);
++    const signature=JSON.stringify(rows.map(p=>[p.slot,p.name,p.visible,p.weapon]));if(signature===scoreboardSignature)return;scoreboardSignature=signature;
++    $("scoreboardColumns").replaceChildren(...["Slot","Player","Held model","Present"].map(label=>{const th=document.createElement("th");th.textContent=label;return th;}));
++    $("scoreboardHint").textContent="Experimental GoldSrc playback. Game-specific score, health and kill statistics are not interpreted.";
++    target.replaceChildren(...rows.map(p=>{const tr=document.createElement("tr");for(const value of [p.slot,p.name,p.weapon?.replace(/^models\/p_/,"").replace(/\.mdl$/,"")??"—",p.visible?"Yes":"No"]){const td=document.createElement("td");td.textContent=value;tr.append(td);}return tr;}));return;
++  }
 +  const rows=scoreboardAllRows.slice().sort((a,b)=>(a.team==="CT"?0:a.team==="TERRORIST"?1:2)-(b.team==="CT"?0:b.team==="TERRORIST"?1:2)||(b.kills??-1)-(a.kills??-1)||a.slot-b.slot);
 +  const s=scoreboardState||{},opponents=rows.filter(p=>p.team==="TERRORIST"),weapons=[...new Set(rows.flatMap(p=>Object.keys(s.weaponKills?.[p.identity]||{})))].sort((a,b)=>rows.reduce((n,p)=>n+(s.weaponKills?.[p.identity]?.[b]||0)-(s.weaponKills?.[p.identity]?.[a]||0),0)).slice(0,12);
 +  let roundData=scoreboardRoundCache.get(timeline);
@@ -14062,7 +14079,7 @@ index 0000000..2aa430c
 +Choose the file locally in Observer settings. File content is never uploaded.
 diff --git a/web/index.html b/web/index.html
 new file mode 100644
-index 0000000..636c37d
+index 0000000..4e8bace
 --- /dev/null
 +++ b/web/index.html
 @@ -0,0 +1,451 @@
@@ -14082,7 +14099,7 @@ index 0000000..636c37d
 +          <div class="brand">HLDS.RUN / <span>GOLDSRC TOOLS</span></div>
 +          <h1>Replay Lab</h1>
 +          <p>
-+            Watch, analyze and create Counter-Strike 1.6 replays. Your demo stays on this
++            Watch, analyze and create GoldSrc replays. Your demo stays on this
 +            device.
 +          </p>
 +        </div>
@@ -24799,10 +24816,10 @@ index 0000000..818ba48
 +}
 diff --git a/web/replay-ui.js b/web/replay-ui.js
 new file mode 100644
-index 0000000..1f961fc
+index 0000000..9f2d694
 --- /dev/null
 +++ b/web/replay-ui.js
-@@ -0,0 +1,724 @@
+@@ -0,0 +1,728 @@
 +import {adrText,adrTitle} from "./replay-fastcup-adr.js";
 +import {shortcutKey} from "./replay-shortcuts.js";
 +import {preciseClock} from "./replay-time.js";
@@ -24913,7 +24930,9 @@ index 0000000..1f961fc
 +}
 +// Local recordings without match evidence (practice/KZ, for example) have a
 +// recorded POV clock, not a fictional competitive round or team score.
++export function genericGoldSrc(meta){return !!meta?.gameDir&&!["cstrike","czero"].includes(meta.gameDir.toLowerCase());}
 +export function replayHeaderMode(meta,events=[]){
++  if(genericGoldSrc(meta))return "pov";
 +  if(!meta||meta.hltv!==false)return "match";
 +  if(events.some(e=>(e.kind==="score"&&["CT","TERRORIST"].includes(e.team)&&e.score>0)||(e.kind==="roundOutcome"&&["CT","TERRORIST"].includes(e.result))))return "match";
 +  const teams=new Set(events.filter(e=>e.kind==="team").map(e=>e.team));
@@ -25064,6 +25083,7 @@ index 0000000..1f961fc
 +  return result;
 +}
 +export function renderPlayerDetails(container, p) {
++  if(p.generic){const label=p.weapon?.replace(/^models\/p_/, "").replace(/\.mdl$/, "")||"—";const sig="goldsrc:"+label;if(container.dataset.playerDetailSignature!==sig){container.dataset.playerDetailSignature=sig;container.textContent=label;}return;}
 +  // A replay's flash alpha and combat/network metadata can change every
 +  // sample while the actual roster icons and metrics remain identical.
 +  // Cache only visible state, preserving exact displayed values.
@@ -25126,6 +25146,7 @@ index 0000000..1f961fc
 +    if(container.dataset.followSignature)container.replaceChildren(...(name?[name]:[]));
 +    delete container.dataset.followSignature;delete container.dataset.team;return;
 +  }
++  if(p.generic){const label=p.weapon?.replace(/^models\/p_/, "").replace(/\.mdl$/, "")||"—";const sig="goldsrc:"+p.slot+":"+label;if(container.dataset.followSignature!==sig){container.dataset.followSignature=sig;delete container.dataset.team;container.replaceChildren(...(name?[name]:[]),textNode(label,"equipment"));}return;}
 +  // The spectator card is for combat context, not client-only buy-zone or
 +  // flashlight battery indicators. The original packets remain in Inspector.
 +  const visual=p.localVisual,visibleStatusIcons=Object.entries(p.statusIcons||{}).filter(([key])=>!["buyzone","flashlight"].includes(key.toLowerCase().replace(/[^a-z]/g,"")));
@@ -26141,10 +26162,10 @@ index 0000000..c4b729f
 +await fs.writeFile(new URL("parts.json",root), JSON.stringify(names)+"\n");
 diff --git a/web/style.css b/web/style.css
 new file mode 100644
-index 0000000..bc4671a
+index 0000000..3ed345d
 --- /dev/null
 +++ b/web/style.css
-@@ -0,0 +1,3484 @@
+@@ -0,0 +1,3487 @@
 +:root {
 +  font:
 +    15px system-ui,
@@ -29629,6 +29650,9 @@ index 0000000..bc4671a
 +#viewer .timeline-context-icon-row[aria-checked=true]::before{content:none}
 +#viewer .timeline-context-icon-row[aria-checked=true]{background:#233b4d}
 +@media(max-width:350px){#viewer .photo-ease-options{grid-template-columns:repeat(3,minmax(0,1fr))}}
++
++/* Non-CS demos share the viewport, not Counter-Strike team/economy semantics. */
++#viewer[data-generic-game="true"] .scoreboard-tabs [data-score-tab]{display:none;}
 diff --git a/web/test-adaptive-radar-browser.mjs b/web/test-adaptive-radar-browser.mjs
 new file mode 100644
 index 0000000..1fbd286
@@ -31227,13 +31251,16 @@ index 0000000..023f4bd
 +}finally{await browser.close();}
 diff --git a/web/test-compact-header.mjs b/web/test-compact-header.mjs
 new file mode 100644
-index 0000000..53d3755
+index 0000000..dc8b2a4
 --- /dev/null
 +++ b/web/test-compact-header.mjs
-@@ -0,0 +1,3 @@
+@@ -0,0 +1,6 @@
 +import assert from 'node:assert/strict';import {replayHeaderMode} from './replay-ui.js';
 +assert.equal(replayHeaderMode(null,[]),'match');assert.equal(replayHeaderMode({hltv:true},[]),'match');assert.equal(replayHeaderMode({hltv:false},[{kind:'team',team:'CT'},{kind:'score',team:'CT',score:0},{kind:'roundOutcome',result:'DRAW'}]),'pov');
 +assert.equal(replayHeaderMode({hltv:false},[{kind:'team',team:'CT'},{kind:'team',team:'TERRORIST'}]),'match');assert.equal(replayHeaderMode({hltv:false},[{kind:'score',team:'CT',score:1}]),'match');assert.equal(replayHeaderMode({hltv:false},[{kind:'roundOutcome',result:'TERRORIST'}]),'match');assert.equal(replayHeaderMode({hltv:false},[{kind:'team',team:'SPECTATOR'},{kind:'roundOutcome',result:'RESTART'}]),'pov');console.log('PASS contextual match/POV header without invented match state');
++assert.equal(replayHeaderMode({hltv:true,gameDir:"valve"},[]),"pov");
++assert.equal(replayHeaderMode({hltv:true,gameDir:"cstrike"},[]),"match");
++assert.equal(replayHeaderMode({hltv:true,gameDir:"tfc"},[]),"pov");
 diff --git a/web/test-compact-mobile-browser.mjs b/web/test-compact-mobile-browser.mjs
 new file mode 100644
 index 0000000..8b4e699
@@ -56964,10 +56991,11 @@ index 0000000..83f9481
 +}
 diff --git a/web/worker.js b/web/worker.js
 new file mode 100644
-index 0000000..b56cac2
+index 0000000..de70400
 --- /dev/null
 +++ b/web/worker.js
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,244 @@
++import {readDemoFileMetadata} from "./replay-demo-metadata.js";
 +import {JumpWindowIndex,readMovementRange} from "./replay-jump-stats.js";
 +import {MovementTechniqueDetector,mergeTechniqueEvents,movementTechniqueReports,movementTechniqueMap} from "./replay-movement-techniques.js";
 +import {MovementFogIndex} from "./replay-movement-fog.js";
@@ -57066,9 +57094,10 @@ index 0000000..b56cac2
 +      fieldsIndex=new ProtocolFieldIndex();loadedFields=new Set();localPredictionIndex=null;recoilIndex=null;recoilClientEvents=[];recoilHudEvents=[];recoilHltv=false;
 +      decoding=true;previewEnd=null;wantsMorePreview=false;
 +      let complete=false,previewSent=false,nextProgress=0,nextPreview=0;
++      const gameDir=(await readDemoFileMetadata(m.file||new Blob([m.bytes])))?.header?.gameDir||null;
 +      const plantCache=new Map();
 +      const snapshot=(kind,meta)=>{jumpWindows.clear();jumpEnd=meta.end;jumpStart=meta.playbackStart??meta.start;const events=JSON.parse(decoder.events()),clientEvents=JSON.parse(decoder.client_events());if(kind==="loaded"&&meta.hltv){recoilIndex=null;recoilClientEvents=clientEvents;recoilHudEvents=events;recoilHltv=true;}return {
-+        kind,meta,events,localHudEvents:JSON.parse(decoder.local_hud_events()),
++        kind,meta:{...meta,gameDir},events,localHudEvents:JSON.parse(decoder.local_hud_events()),
 +        displayMessages:JSON.parse(decoder.display_messages()),
 +        plantEvidence:collectPlantEvidence(events,t=>JSON.parse(decoder.frame(Math.max(meta.start,t))),plantCache),
 +        sounds:JSON.parse(decoder.sound_events()),clientEvents,
