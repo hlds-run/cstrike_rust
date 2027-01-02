@@ -19,6 +19,8 @@ const initializing = new Map();
 // damage map separately encodes red silhouette height and opacity.
 export function rendererFrame(frame){return frame;}
 export async function fetchAsset(manifest, path, max = MAX_MAP) {
+  const local=manifest?.resolvedFiles?.get(path.toLowerCase());
+  if(local){if(local.byteLength>max)throw Error("Resolved asset exceeds limit");return local.slice();}
   const item = manifest?.files?.[path];
   if (
     !item ||
@@ -424,7 +426,7 @@ export async function createView(
       // Its priority precedes speculative sprite/fragment preloads.
       for(const corpse of corpses)addCorpse(corpse);
       const addSprite = name => {
-        if (/^sprites\/[a-z0-9_.-]+\.spr$/i.test(name || "") && !name.includes("..") && manifest.files[name.toLowerCase()])
+        if (/^sprites\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.spr$/i.test(name || "") && !name.includes("..") && manifest.files[name.toLowerCase()])
           paths.set(name, name.toLowerCase());
       };
       if (players.some(p => p.weapon || p.viewModel))
@@ -451,7 +453,7 @@ export async function createView(
         const name = e.model;
         addSprite(name);
         if (
-          /^models\/(w_[a-z0-9_]+|hostage|chick)\.mdl$/i.test(name || "") &&
+          (/^models\/(w_[a-z0-9_]+|hostage|chick)\.mdl$/i.test(name || "")||manifest.resolvedFiles?.has(name?.toLowerCase())&&/^models\/.+\.mdl$/i.test(name)) &&
           manifest.files[name.toLowerCase()]
         )
           paths.set(name, name.toLowerCase());

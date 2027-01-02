@@ -32,13 +32,21 @@ Your DEM stays on your device.
 | [photo](../src/browser/photo) | Camera keyframes, optics, grading and image/video export. |
 | [audio](../src/browser/audio) | Game sound playback and Sound ESP. |
 | [ui](../src/browser/ui) | Controls, context menus, layouts, shortcuts, fullscreen and performance display. |
-| [styles](../src/browser/styles) and [assets](../src/browser/assets) | Presentation styles and the licensed weapon/kill icon sprite. |
+| [styles](../src/browser/styles) and [assets](../src/browser/assets) | Presentation styles, licensed weapon/kill icon sprite, and shared GoldSrc map resolver. |
 | [vendor](../src/browser/vendor) | Pinned external browser dependencies and their license notices. |
 
 `src/browser/app.js` is the composition root. It receives data from the decoder
 worker and coordinates UI state; independent analysis and rendering logic belongs
 in its corresponding domain module. Keep game-specific facts separate from
 presentation and label derived information.
+
+## Shared map resolver
+
+`src/browser/assets/goldsrc-asset-resolver.js` is the canonical dependency-free browser module also used by GoldSrc Asset Studio. It checks geometry CRC using the GoldSrc algorithm (excluding the entity lump), normalizes game-relative asset paths, collects referenced WAD, sky, sprite, model and supported sound files, and retains a bounded IndexedDB cache. For a known nonzero demo CRC, a wrong revision is rejected, not substituted. No CRC means the map revision is explicitly unverified. Resource names and map CRC do not prove exact ancillary asset revisions.
+
+Replay Lab automatically looks for unknown map packages in GameBanana through its public API. The browser only requests files via the known provider, accepts archives within size limits, skips flagged submissions, and filters executable/unrecognized assets. A pinned public GitHub map archive supplies direct-download map packages where available; one checksum-pinned community BSP fallback is available from Internet Archive. The stock catalog and explicit local map packages remain available; no proxy or backend receives uploaded demos. If a provider disallows browser access or lacks the map, use Local map resources → Import map archive.
+
+Archive extraction uses the same Go/WASM decoder as [GoldSrc Asset Studio](https://github.com/hlds-run/docs/tree/b5dd024c8ac352f58410dd8acc8a35cc2e8606ba/tools/maparchive), in a disposable worker. Runtime script and compressed WASM are checked against SHA-256 pins in `replay-map-archive-worker.js`; the [runtime license notices](https://hlds-run.github.io/docs/map-archive-runtime/v1/NOTICE.txt) apply. Update those pins only after verifying a new Studio runtime. Missing resources are reported, not invented; the existing renderer/decoder can only display or play resource types and recorded effect identifiers it supports. Original FastDL URLs in untrusted recordings are never contacted automatically.
 
 ## Data flow
 
