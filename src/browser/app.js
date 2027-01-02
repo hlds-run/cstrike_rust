@@ -1,3 +1,5 @@
+import {resolveMapAssets,resolveMapPackage} from "./assets/goldsrc-asset-resolver.js";
+import {extractMapArchive} from "./assets/replay-map-archive.js";
 import {renderClipAudio,clipAudioEvents} from "./photo/replay-photo-audio.js";
 import {sampleCameraPath} from "./photo/replay-photo-keyframes.js";
 import {createGifCameraTrack} from "./photo/replay-photo-gif.js";
@@ -70,6 +72,7 @@ import {
 const $ = (id) => document.getElementById(id),
   canvas = $("canvas");
 installReplayControls();
+let resolverController=null, resolverPaths=[], resolvedMap=null, stockManifest=null;
 let photoMode=null,gifCapture=null,gifFramePending=null,gifFrameSerial=0,photoPathEnd=null,photoRecordingKey=null;
 function receiveGifFrame(m){
  const p=gifFramePending;if(!p||p.id!==m.request)return;
@@ -1043,6 +1046,8 @@ function stop(present=true) {
   setControl($("play"), "play", "Play", "Space");
 }
 function clear() {
+  resolverController?.abort();resolverController=null;resolverPaths=[];resolvedMap=null;stockManifest=null;
+  $("assetResolverStatus").textContent="Custom map packages are searched automatically.";$("assetResolverSource").hidden=$("assetResolverMissing").hidden=true;$("assetResolverRetry").disabled=$("assetResolverArchive").disabled=true;
   mapNavigator.reset();
   replayContextMenu?.close({restoreFocus:false});resetRosterDamage();
   aimHistoryRetry="";hltvRecoilRetry="";
@@ -1192,7 +1197,8 @@ function receive(m) {
     const start=!m.meta.hltv&&Number.isFinite(m.meta.playbackStart)&&m.meta.playbackStart>=rawStart&&m.meta.playbackStart<m.meta.end?m.meta.playbackStart:rawStart;
     meta={...m.meta,rawStart,start};performancePanel?.refresh(true);
     if(!upgrading&&!meta.hltv)selected=meta.localSlot??0;
-    if(!partial)inspector.load(m.inventory||[],meta,m.wireSummary);
+    if(!partial){inspector.load(m.inventory||[],meta,m.wireSummary);resolverPaths=m.resolverPaths||[];}
+    $("assetResolverRetry").disabled=partial;$("assetResolverArchive").disabled=false;
     effectAssets = m.effectAssets || [];
     sprayInventory=m.sprayInventory||{count:0,hashes:[]};
     $("sprayStatus").textContent=spraySummary();
@@ -1303,12 +1309,13 @@ function receive(m) {
       // Do not reload the player or jump back to time zero. Ignore any
       // queued prefix frame and rebuild the exact final map-dependent index.
       frame=null;pending=false;drawnReq=req+1;
-      if(!partial&&mapBytes&&polys.length){const bytes=mapBytes.slice(0);worker.postMessage({kind:"map",bytes,source:manualMap?"local":sample?.bsp?"example":"stock"},[bytes]);}
+      if(!partial&&mapBytes&&polys.length){const bytes=mapBytes.slice(0);worker.postMessage({kind:"map",bytes,source:resolvedMap?"resolver":manualMap?"local":sample?.bsp?"example":"stock"},[bytes]);}
       if(resume){if(document.hidden)hiddenPlayIntent=true;else{playing=true;wakeLock?.setPlaying(true);last=performance.now();setControl($("play"),"pause","Pause","Space");ensurePlaybackTick();}}
     }
     seek(time);
     if(!partial&&movementTechniqueMap(meta))worker?.postMessage({kind:"movementTechniqueScan",meta,resets:radarRoundStarts,messages:m.displayMessages||[],damage:events.filter(e=>e.kind==="damageReceived"&&e.slot===meta.localSlot&&e.healthTaken>0),visible:!document.hidden});
     if(!upgrading)loadStock(meta.map, generation);
+    else if(!partial&&!manualMap&&!mapBytes&&!resolverController&&!examplePlan)void findMapResources(generation);
     return;
   }
   if (m.kind === "map") {
@@ -1329,7 +1336,7 @@ function receive(m) {
     status(
       m.source === "stock"
         ? "Stock map loaded; exact historical revision not guaranteed."
-        : m.source==="example"?"Public example map loaded.":"Local BSP loaded.",
+        : m.source==="example"?"Public example map loaded.":m.source==="resolver"?$("assetResolverStatus").textContent:"Local BSP loaded.",
     );
     return;
   }
@@ -1379,6 +1386,72 @@ function startVisibleExample(){
     if(innerWidth<800&&!document.hidden)$("viewer").scrollIntoView({block:"start",behavior:"instant"});
   }});
 }
+function resolverOptions(){
+  return {game:meta?.gameDir||"cstrike",map:meta?.map,expectedCrc:meta?.mapCrc,
+    requiredPaths:resolverPaths,availablePaths:Object.keys(stockManifest?.files||{})};
+}
+function resolverStatus(text,top=true){$("assetResolverStatus").textContent=text;if(top)status(text);}
+async function applyResolvedMap(result,gen,manual=false){
+  if(gen!==generation)return;
+  const controller=resolverController;
+  // Retain approved stock assets for dependencies absent from this package.
+  const baseline=stockManifest||{files:{},maps:{}},files={...baseline.files};
+  for(const [path,bytes] of result.files)files[path]={bytes:bytes.byteLength};
+  const mergedManifest={...baseline,files,resolvedFiles:result.files};
+  const wadFiles=[...result.files].filter(([p,b])=>p.endsWith(".wad")&&p!=="wads/decals.wad"&&b.length>=12&&String.fromCharCode(...b.subarray(0,4))==="WAD3").map(([,b])=>b);
+  let wadTotal=wadFiles.reduce((n,b)=>n+b.byteLength,0);
+  for(const path of (result.dependencies||[]).filter(p=>p.endsWith(".wad")&&!result.files.has(p)&&baseline.files[p]?.bytes).slice(0,12)){
+    const expected=baseline.files[path].bytes;
+    if(!Number.isSafeInteger(expected)||expected<12||wadTotal+expected>64*1024*1024)continue;
+    try{const response=await fetch(assetRoot+path,{signal:controller?.signal});if(!response.ok)continue;
+      const bytes=new Uint8Array(await response.arrayBuffer());if(bytes.length===expected&&String.fromCharCode(...bytes.subarray(0,4))==="WAD3"){wadFiles.push(bytes);wadTotal+=bytes.length;}}
+    catch{}
+  }
+  if(gen!==generation||controller!==resolverController||controller?.signal.aborted)return;
+  const previous3d=mode3d;
+  reset3d();
+  mapManifest=mergedManifest;audio.setCatalog(mergedManifest);inspector.setCatalog(mergedManifest);
+  resolvedMap=result;manualMap=manual;updateShareButton();
+
+  try{mapWad=wadFiles.length===1?wadFiles[0].slice().buffer:wadFiles.length?mergeExampleWads(wadFiles):null;}catch{mapWad=null;result.warnings.push("WAD merge failed; import the WAD manually.");}
+  const name=result.source.provider+(result.fromCache?" (cache)":"");
+  resolverStatus(name+" · "+(result.verification==="matched"?"BSP checksum matched":"BSP revision unverified")+(result.missing.length?" · "+result.missing.length+" unresolved resources":""));
+  const link=$("assetResolverSource");link.hidden=!result.source.url;if(result.source.url)link.href=result.source.url;link.textContent="Source: "+name;
+  const missing=$("assetResolverMissing");missing.hidden=false;missing.textContent=[result.missing.length?"Missing / not in catalog: "+result.missing.slice(0,25).join(", ")+(result.missing.length>25?"…":""):"No unresolved references found.",...result.warnings].join(" · ");missing.title=result.missing.join("\n");
+  const bsp=result.files.get(result.mapPath).slice().buffer;mapBytes=bsp.slice(0);
+  worker.postMessage({kind:"map",bytes:bsp,source:"resolver"},[bsp]);
+  if(previous3d){$("view3").disabled=false;void open3d();}
+}
+async function findMapResources(gen=generation){
+  if(!meta||gen!==generation||previewActive)return;
+  resolverController?.abort();const controller=resolverController=new AbortController();
+  const valid=()=>gen===generation&&resolverController===controller&&!controller.signal.aborted;
+  $("assetResolverRetry").disabled=true;$("assetResolverSource").hidden=$("assetResolverMissing").hidden=true;
+  try{
+    if(!stockManifest){try{stockManifest=await fetch(assetRoot+"manifest.json",{signal:controller.signal}).then(r=>r.ok?r.json():null);}catch{}if(!valid())return;}
+    const result=await resolveMapAssets({...resolverOptions(),extractArchive:extractMapArchive,signal:controller.signal,onProgress:({detail})=>{if(valid())resolverStatus(detail);}});
+    if(!valid())return;
+    if(result){await applyResolvedMap(result,gen);return;}
+    resolverStatus("No compatible map package found. Import the original BSP or ZIP/RAR/7z.");
+    const link=$("assetResolverSource");link.href="https://gamebanana.com/search?query="+encodeURIComponent(meta.map);link.textContent="Search GameBanana manually";link.hidden=false;
+  }catch(e){if(valid())resolverStatus("Map search unavailable. Import the original archive. "+String(e.message||e));}
+  finally{if(valid()){$("assetResolverRetry").disabled=false;resolverController=null;}}
+}
+$("assetResolverRetry").onclick=()=>void findMapResources();
+$("assetResolverArchive").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file||!meta)return;
+  const gen=generation;resolverController?.abort();const controller=resolverController=new AbortController();
+  const valid=()=>gen===generation&&resolverController===controller&&!controller.signal.aborted;
+  $("assetResolverRetry").disabled=true;
+  try{if(file.size>64*1024*1024)throw Error("Archive exceeds 64 MiB.");
+    resolverStatus("Extracting local map archive…");const bytes=new Uint8Array(await file.arrayBuffer());if(!valid())return;
+    const entries=await extractMapArchive(bytes,file.name,{signal:controller.signal});if(!valid())return;
+    const result=resolveMapPackage(entries,{...resolverOptions(),source:{provider:"Local archive"}});
+    if(!result)throw Error("Archive contains no BSP matching the recorded map and checksum.");
+    await applyResolvedMap(result,gen,true);
+  }catch(err){if(valid())resolverStatus("Archive not loaded: "+String(err.message||err));}
+  finally{if(valid()){$("assetResolverRetry").disabled=false;resolverController=null;}}
+};
 async function loadStock(name, gen) {
   if (!/^[a-z0-9_-]+$/i.test(name)) return;
   try {
@@ -1386,6 +1459,8 @@ async function loadStock(name, gen) {
       r.ok ? r.json() : Promise.reject(Error("catalog unavailable")),
     );
     if (gen !== generation) return;
+    stockManifest=manifest;
+    if(resolvedMap||manualMap)return;
     audio.setCatalog(manifest);inspector.setCatalog(manifest);
     mapManifest = manifest;
     const plan=examplePlan,example=plan?.example;
@@ -1404,8 +1479,10 @@ async function loadStock(name, gen) {
     }
     const map = manifest.maps[name.toLowerCase()];
     if (!map || !/^maps\/[a-z0-9_-]+\.bsp$/i.test(map.bsp)) {
-      if (gen === generation && !manualMap)
-        status("Custom map: add the exact BSP for a map background.");
+      if (gen === generation && !manualMap) {
+        if(previewActive)resolverStatus("Custom map · searching after decoding finishes.",false);
+        else await findMapResources(gen);
+      }
       return;
     }
     const bytes = await fetch(assetRoot + map.bsp).then((r) =>
@@ -1417,14 +1494,15 @@ async function loadStock(name, gen) {
       .map((v) => v.toString(16).padStart(2, "0"))
       .join("");
     if (hash !== map.sha256) throw Error("Map hash mismatch");
-    if (gen !== generation || manualMap) return;
+    if (gen !== generation || manualMap || resolvedMap) return;
     mapBytes = bytes.slice(0);
     mapManifest = manifest;
     mapAsset = map;
     worker.postMessage({ kind: "map", bytes, source: "stock" }, [bytes]);
   } catch (e) {
-    if (gen === generation && !manualMap)
-      status("Map unavailable. Add a local BSP. " + e.message);
+    if (gen === generation && !manualMap&&!resolvedMap) {
+      if(!previewActive)await findMapResources(gen);else resolverStatus("Custom map · searching after decoding finishes.",false);
+    }
   }
 }
 function aimHistoryRequest(){
@@ -1996,9 +2074,11 @@ $("bsp").onchange = async (e) => {
     status("BSP exceeds 64 MiB.");
     return;
   }
-  const oldManifest = mapManifest;
+  resolverController?.abort();resolverController=null;resolvedMap=null;$("assetResolverRetry").disabled=false;
+  const oldManifest = stockManifest||mapManifest;
   reset3d();
-  mapManifest = oldManifest;
+  mapManifest = oldManifest?.resolvedFiles?{...oldManifest,resolvedFiles:null,files:Object.fromEntries(Object.entries(oldManifest.files).filter(([p])=>!oldManifest.resolvedFiles.has(p)))}:oldManifest;
+  audio.setCatalog(mapManifest);inspector.setCatalog(mapManifest);
   manualMap = true;updateShareButton();
   const token = viewRequest,
     gen = generation;

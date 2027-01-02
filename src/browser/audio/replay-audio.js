@@ -1156,6 +1156,10 @@ export class ReplayAudio {
     this.notify();
   }
   setCatalog(manifest) {
+    if(this.manifest?.resolvedFiles!==manifest?.resolvedFiles){
+      this.assetGeneration++;this.assetAbort.abort();this.assetAbort=new AbortController();
+      this.cache.clear();this.cacheBytes=0;this.pending.clear();this.rawCache.clear();this.rawPending.clear();this.rawBytes=0;
+    }
     this.manifest = manifest;
     if (manifest) this.failed.clear();
     this.countAvailable();
@@ -1348,8 +1352,9 @@ export class ReplayAudio {
         if(generation!==this.assetGeneration)return null;
         if(!local){
           if(!this.hasStock(path))throw Error("Unavailable");
-          const r=await fetch(ROOT+path,{signal});if(!r.ok)throw Error("Unavailable");
-          bytes=await r.arrayBuffer();if(bytes.byteLength!==expected)throw Error("Unexpected size");
+          const resolved=this.manifest?.resolvedFiles?.get(path);
+          if(resolved)bytes=resolved.slice().buffer;else{const r=await fetch(ROOT+path,{signal});if(!r.ok)throw Error("Unavailable");bytes=await r.arrayBuffer();}
+          if(bytes.byteLength!==expected)throw Error("Unexpected size");
           info=readWavInfo(bytes);if(!info)throw Error("Unexpected stock PCM format");
         }
         if(generation!==this.assetGeneration)return null;

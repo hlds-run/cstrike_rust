@@ -4,7 +4,7 @@ import {resolve,dirname,join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
 const runtime = [
-  'app.js','style.css','worker.js','render-worker.js','view3d.js','replay-upload.js','replay-hd-textures.js',
+  'app.js','goldsrc-asset-resolver.js','replay-map-archive.js','replay-map-archive-worker.js','style.css','worker.js','render-worker.js','view3d.js','replay-upload.js','replay-hd-textures.js',
   'replay-photo-mode.js','replay-photo-velocity.js','replay-camera-path-overlay.js','replay-timeline-menu.js','replay-photo-keyframes.js','replay-photo-optics.js','replay-photo-gif.js','replay-photo-gif-worker.js','replay-photo-video-worker.js','replay-photo-audio.js','vendor/mediabunny.min.mjs','vendor/mediabunny.LICENSE.md','vendor/mediabunny-aac-encoder.min.mjs','vendor/mediabunny-aac-encoder.LICENSE.md','vendor/aac-ffmpeg.LGPL.txt','vendor/aac-ffmpeg.LICENSE.md','vendor/mediabunny.NOTICE.md','vendor/gifenc.js','vendor/gifenc.LICENSE.md','replay-audio.js','replay-director.js','replay-examples.js','replay-hud.js',
   'replay-inspector.js','replay-overlays.js','replay-protocol-fields.js',
   'replay-radar.js','replay-aim-history.js','replay-hltv-recoil.js','replay-hltv-recoil-overlay.js','replay-vector-overview.js','replay-overview-details.js','replay-buy-zones.js','replay-sound-radar.js','replay-sound-esp.js','replay-resource-inspector.js','replay-snapshot-inspector.js','replay-recorded-settings.js','replay-player-actions.js','replay-pov-analysis.js','replay-demo-metadata.js',

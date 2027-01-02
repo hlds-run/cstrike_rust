@@ -107,8 +107,20 @@ self.onmessage = async ({ data: m }) => {
       let complete=false,previewSent=false,nextProgress=0,nextPreview=0;
       const gameDir=(await readDemoFileMetadata(m.file||new Blob([m.bytes])))?.header?.gameDir||null;
       const plantCache=new Map();
+      const resolverPaths=()=>{const paths=new Set();try{
+        if(typeof decoder.resource_receipt!=="function")return [];
+        for(let index=0;index<4;index++){
+          for(let offset=0;offset<4096;offset+=32){
+            const page=JSON.parse(decoder.resource_receipt(index,offset,""));
+            if(!page.available)break;
+            for(const r of page.resources||[])if(r.catalogPath&&!r.custom)paths.add(r.catalogPath);
+            if(offset+32>=page.filteredResources)break;
+          }
+        }
+      }catch{}return [...paths];};
+
       const snapshot=(kind,meta)=>{jumpWindows.clear();jumpEnd=meta.end;jumpStart=meta.playbackStart??meta.start;const events=JSON.parse(decoder.events()),clientEvents=JSON.parse(decoder.client_events());if(kind==="loaded"&&meta.hltv){recoilIndex=null;recoilClientEvents=clientEvents;recoilHudEvents=events;recoilHltv=true;}return {
-        kind,meta:{...meta,gameDir},events,localHudEvents:JSON.parse(decoder.local_hud_events()),
+        kind,meta:{...meta,gameDir},resolverPaths:kind==="loaded"?resolverPaths():[],events,localHudEvents:JSON.parse(decoder.local_hud_events()),
         displayMessages:JSON.parse(decoder.display_messages()),
         plantEvidence:collectPlantEvidence(events,t=>JSON.parse(decoder.frame(Math.max(meta.start,t))),plantCache),
         sounds:JSON.parse(decoder.sound_events()),clientEvents,
