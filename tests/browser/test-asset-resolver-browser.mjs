@@ -44,7 +44,11 @@ try{
  assert.equal(downloads,1);
  // explicit archive import follows the same CRC validation.
  await page.locator('#assetResolverArchive').setInputFiles(REPLAY_ARCHIVE);
- await page.waitForFunction(()=>document.querySelector('#assetResolverStatus').textContent.includes('Local archive · BSP checksum matched'),null,{timeout:60000});
+ await page.waitForFunction(()=>document.querySelector('#assetResolverStatus').textContent.includes('Local archive · BSP checksum matched')&&!document.querySelector('#assetResolverRetry').disabled,null,{timeout:60000});
+ // A deliberate retry can replace manual selection; an automatic prefetch cannot.
+ await page.locator('#assetResolverRetry').evaluate(e=>e.click());
+ await page.waitForFunction(()=>document.querySelector('#assetResolverStatus').textContent.includes('GameBanana (cache)')&&!document.querySelector('#assetResolverRetry').disabled,null,{timeout:60000});
+ assert.equal(downloads,1);
  assert.deepEqual(errors,[]);
  console.log('PASS',backend,'real unknown map DEM, CRC match, real archive worker, automatic assets, cache and manual import');
 }finally{await browser.close();}
