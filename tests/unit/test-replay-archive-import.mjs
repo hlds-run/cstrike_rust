@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {replayFileKind,selectArchivedDemos,demoFromArchive,MAX_REPLAY_ARCHIVE_BYTES} from '../../src/browser/playback/replay-archive-import.js';
+import {readFileSync} from 'node:fs';
+import {replayFileKind,selectArchivedDemos,demoFromArchive,MAX_REPLAY_ARCHIVE_BYTES,REPLAY_ARCHIVE_ACCEPT} from '../../src/browser/playback/replay-archive-import.js';
 import {MAX_DEM_BYTES,initialReplayTime} from '../../src/browser/playback/replay-upload.js';
 import {progressReceipt,createTransferMeter} from '../../src/browser/ui/replay-loading.js';
 test('archive file routing includes supported container/stream suffixes, direct DEM keeps larger limit',()=>{
   for(const name of ['demo.zip','demo.RAR','demo.7z','demo.tar','demo.tgz','demo.tar.gz','demo.tbz2','demo.demo.bz2','demo.txz','demo.dem.xz','demo.tzst','demo.dem.zst'])assert.equal(replayFileKind(name),'archive',name);
   assert.equal(replayFileKind('demo.DEM'),'demo');assert.equal(replayFileKind('demo.exe'),null);
+  const html=readFileSync(new URL("../../src/browser/index.html",import.meta.url),"utf8");
+  const accept=html.match(/id="demo"[^>]+accept="([^"]+)"/)?.[1];assert.equal(accept,REPLAY_ARCHIVE_ACCEPT);
+  for(const type of [".zip","application/zip","application/vnd.rar","application/x-7z-compressed"])assert(accept.split(",").includes(type));
   assert.equal(MAX_REPLAY_ARCHIVE_BYTES,256*1024*1024);assert.equal(MAX_DEM_BYTES,1024*1024*1024);
 });
 test('select only GoldSrc DEM members, preserve map resources and member basename',()=>{

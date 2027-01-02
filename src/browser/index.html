@@ -23,7 +23,7 @@
       <section class="import">
         <label class="file"
           ><span>Open demo or archive</span
-          ><input id="demo" type="file" accept=".dem,.zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.tbz,.tbz2,.txz,.xz,.tzst,.zst" /></label
+          ><input id="demo" type="file" accept=".dem,.zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.tbz,.tbz2,.txz,.xz,.tzst,.zst,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed,application/x-7z-compressed,application/x-tar,application/x-compressed-tar,application/gzip,application/x-gzip,application/x-bzip2,application/x-xz,application/zstd,application/x-zstd" /></label
         ><button id="cancel" hidden>Cancel decoding</button
         ><span id="status" role="status"
           >Drop a DEM or archive (ZIP, RAR, 7z, TAR…) to start.</span>
@@ -295,7 +295,7 @@
                 <div class="local-resources">
                   <button id="localResourcesToggle" aria-expanded="false" aria-controls="localMapResources" aria-label="Local map resources">Local map resources</button>
                   <div class="local-resource-buttons" id="localMapResources" hidden>
-                    <small id="assetResolverStatus" role="status">Custom map packages are searched automatically.</small><a id="assetResolverSource" target="_blank" rel="noopener noreferrer" hidden>Map source</a><button type="button" id="assetResolverRetry" disabled>Find map resources</button><label class="file secondary"><span>Import map archive</span><input id="assetResolverArchive" type="file" accept=".zip,.rar,.7z,.tar,.gz,.bz2" disabled /></label><small id="assetResolverMissing" class="muted" hidden></small><label class="file secondary"><span>Add BSP map</span><input id="bsp" type="file" accept=".bsp" /></label>
+                    <small id="assetResolverStatus" role="status">Custom map packages are searched automatically.</small><a id="assetResolverSource" target="_blank" rel="noopener noreferrer" hidden>Map source</a><button type="button" id="assetResolverRetry" disabled>Find map resources</button><label class="file secondary"><span>Import map archive</span><input id="assetResolverArchive" type="file" accept=".zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.tbz,.tbz2,.txz,.xz,.tzst,.zst,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed,application/x-7z-compressed,application/x-tar,application/x-compressed-tar,application/gzip,application/x-gzip,application/x-bzip2,application/x-xz,application/zstd,application/x-zstd" disabled /></label><small id="assetResolverMissing" class="muted" hidden></small><label class="file secondary"><span>Add BSP map</span><input id="bsp" type="file" accept=".bsp" /></label>
                     <label class="file secondary"><span>Add WAD</span><input id="wad" type="file" accept=".wad" /></label>
                     <div class="spray-import">
                       <small id="sprayStatus">No DEM loaded.</small>

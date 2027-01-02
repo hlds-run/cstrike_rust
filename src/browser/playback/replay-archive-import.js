@@ -2,7 +2,7 @@
 import {MAX_DEM_BYTES} from './replay-upload.js';
 export const MAX_REPLAY_ARCHIVE_BYTES=256*1024*1024;
 export const MAX_ARCHIVED_DEM_BYTES=256*1024*1024;
-export const REPLAY_ARCHIVE_ACCEPT='.dem,.zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.tbz,.tbz2,.txz,.xz,.tzst,.zst';
+export const REPLAY_ARCHIVE_ACCEPT='.dem,.zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.tbz,.tbz2,.txz,.xz,.tzst,.zst,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed,application/x-7z-compressed,application/x-tar,application/x-compressed-tar,application/gzip,application/x-gzip,application/x-bzip2,application/x-xz,application/zstd,application/x-zstd';
 export function isReplayArchiveName(name){
   return typeof name==='string'&&/\.(?:zip|rar|7z|tar|gz|tgz|bz2|tbz|tbz2|txz|xz|tzst|zst)$/i.test(name);
 }
