@@ -29,14 +29,14 @@ try{
   await respond(r,JSON.stringify(result),'application/json');
  });
  await page.route('https://gamebanana.com/dl/1',async r=>{downloads++;await respond(r,archive);});
- await page.route('https://hlds-run.github.io/docs/map-archive-runtime/v1/**',async r=>{const name=r.request().url().split('/').at(-1);await respond(r,await fs.readFile(ARCHIVE_RUNTIME+'/'+name),name.endsWith('.js')?'text/javascript':'application/octet-stream');});
+ await page.route('https://hlds-run.github.io/docs/map-archive-runtime/v2/**',async r=>{const name=r.request().url().split('/').at(-1);await respond(r,await fs.readFile(ARCHIVE_RUNTIME+'/'+name),name.endsWith('.js')?'text/javascript':'application/octet-stream');});
  await page.goto(REPLAY_URL);
+ await page.locator('#gpuBackend').evaluate((e,b)=>{e.value=b;e.dispatchEvent(new Event('change',{bubbles:true}));},backend);
  await page.locator('#demo').setInputFiles(REPLAY_DEM);
  await page.waitForFunction(()=>!document.querySelector('#view3').disabled,null,{timeout:60000});
  assert.match(await page.locator('#assetResolverStatus').textContent(),/GameBanana · BSP checksum matched/);
  if(requireParallel)assert(await page.evaluate(()=>window.mapRequestsDuringDecode.some(Boolean)),'archive request must start during progressive decode');
- await page.locator('#gpuBackend').evaluate((e,b)=>{e.value=b;e.dispatchEvent(new Event('change',{bubbles:true}));},backend);
- await page.locator('#view3').click();
+ await page.waitForFunction(()=>document.querySelector('#view3d').dataset.cameraPose&&document.querySelector('#view3d').dataset.backend,null,{timeout:60000});
  await page.waitForFunction(()=>document.querySelector('#view3d').dataset.cameraPose&&document.querySelector('#view3d').dataset.backend,null,{timeout:60000});
  assert.equal(await page.locator('#view3d').getAttribute('data-backend'),backend);
  await page.locator('#demo').setInputFiles(REPLAY_DEM);

@@ -2,7 +2,7 @@
 
 **Watch, analyze and create GoldSrc replays — in your browser.**
 
-Open a demo, explore the match from any available viewpoint, study movement frame by frame, or turn a moment into a cinematic clip. No installation or recording upload required.
+Open a DEM directly or from ZIP, RAR, 7z, TAR and compressed archives. Explore the match from any available viewpoint, study movement frame by frame, or turn a moment into a cinematic clip. No installation or recording upload required.
 
 ### [Launch Replay Lab →](https://hlds-run.github.io/replay-lab/)
 

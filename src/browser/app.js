@@ -1,5 +1,7 @@
 import {resolveMapAssets,resolveMapPackage} from "./assets/goldsrc-asset-resolver.js";
-import {extractMapArchive} from "./assets/replay-map-archive.js";
+import {extractMapArchive,extractReplayArchive} from "./assets/replay-map-archive.js";
+import {replayFileKind,selectArchivedDemos,demoFromArchive,MAX_REPLAY_ARCHIVE_BYTES} from "./playback/replay-archive-import.js";
+import {createLoadingStages,createTransferMeter} from "./ui/replay-loading.js";
 import {renderClipAudio,clipAudioEvents} from "./photo/replay-photo-audio.js";
 import {sampleCameraPath} from "./photo/replay-photo-keyframes.js";
 import {createGifCameraTrack} from "./photo/replay-photo-gif.js";
@@ -72,6 +74,8 @@ import {
 const $ = (id) => document.getElementById(id),
   canvas = $("canvas");
 installReplayControls();
+const loading=createLoadingStages($("loadingStages"));
+let archiveImport=null,archiveBundle=null,localAuto3d=null,rendererWaitingForFrame=null;
 let resolverController=null, resolverPaths=[], resolvedMap=null, stockManifest=null, resolverPrefetch=null, stockLoading=null;
 let photoMode=null,gifCapture=null,gifFramePending=null,gifFrameSerial=0,photoPathEnd=null,photoRecordingKey=null;
 function receiveGifFrame(m){
@@ -607,12 +611,13 @@ function resize3d() {
 async function open3d(forcedThread) {
   if (!mapBytes || !meta || preparing3d) return;
   if (view3d) {
-    setMode3d(true);
+    setMode3d(true);loading.done("renderer","3D preview ready",view3d.backend==="webgpu"?"WebGPU":"WebGL 2");
     return;
   }
   const token = ++viewRequest,
     gen = generation;
   preparing3d = true;
+  loading.update("renderer","init","Preparing 3D renderer and textures");
   $("view3").disabled = true;
   try {
     status("Loading Rust 3D renderer and map textures…");
@@ -689,6 +694,7 @@ async function open3d(forcedThread) {
       .then(async changed => { if (view3d === instance) {await reapplyLocalSprays(instance);if(changed||manualSprays.size||sprayArchiveBytes)schedule3d();} })
       .catch(e => console.warn("Effect asset loading failed:", e.message))
       .finally(() => { if (view3d === instance) { modelLoading = false; schedule3d(); } });
+    rendererWaitingForFrame=token;loading.update("renderer","frame","Rendering first view");
     setMode3d(true);
     updateSprayControls();updateHDControls();
     if(matchMapCrc)void setHDMode();
@@ -709,6 +715,7 @@ async function open3d(forcedThread) {
       dispose3d();
       setMode3d(false);
       $("view3").disabled = !mapBytes;
+      rendererWaitingForFrame=null;loading.fail("renderer","3D unavailable",String(e.message||e));
       status("3D unavailable: " + String(e.message || e));
     }
   } finally {
@@ -820,6 +827,7 @@ async function render3d() {
   if (playing && requestedTime !== time) request();
   if ($("noFrame").hidden !== !!chosen) $("noFrame").hidden = !!chosen;
   if (!chosen) {
+    if(rendererWaitingForFrame!==null){rendererWaitingForFrame=null;loading.fail("renderer","No recorded view at selected time","Seek to a recorded player");}
     photoMode?.syncAvailable(false);
     // The old framebuffer must not be presented as the newly selected time.
     // The opaque no-frame cover remains until a recorded camera is available.
@@ -888,6 +896,7 @@ async function render3d() {
     if(camera?.weaponDeploy&&animation){renderData.viewAnimationSource=camera.weaponDeploy.source;renderData.viewAnimationEventTime=String(camera.weaponDeploy.time);}
     if(planting.animation&&animation?.sequence===planting.animation.sequence&&!camera?.weaponDeploy){renderData.viewAnimationSource=planting.animation.source;renderData.viewAnimationEventTime=String(planting.animation.time);}
     $("view3d").dataset.cameraPose = JSON.stringify(camera);
+    if(rendererWaitingForFrame!==null){rendererWaitingForFrame=null;loading.done("renderer","3D preview ready",instance.backend==="webgpu"?"WebGPU":"WebGL 2");}
     if(!photo){
     const markers=[...(snapshot.effects || []),...(bomb?[{kind:"bomb",origin:bomb.origin,planted:bomb.planted,time:bomb.time}]:[])];
     if (!$("radarBox").hidden)
@@ -1046,6 +1055,9 @@ function stop(present=true) {
   setControl($("play"), "play", "Play", "Space");
 }
 function clear() {
+  archiveImport?.controller.abort();archiveImport=null;archiveBundle=null;localAuto3d=null;rendererWaitingForFrame=null;
+  if($("archiveDemoDialog").open)$("archiveDemoDialog").close();$("archiveDemoList").replaceChildren();
+  loading.reset();
   resolverController?.abort();resolverController=null;resolverPrefetch=null;stockLoading=null;resolverPaths=[];resolvedMap=null;stockManifest=null;
   $("assetResolverStatus").textContent="Custom map packages are searched automatically.";$("assetResolverSource").hidden=$("assetResolverMissing").hidden=true;$("assetResolverRetry").disabled=$("assetResolverArchive").disabled=true;
   mapNavigator.reset();
@@ -1113,6 +1125,7 @@ function restart() {
   worker.onmessage = ({ data: m }) => {if(worker===current&&gen===generation)receive(m);};
   worker.onerror = (e) => {if(worker!==current||gen!==generation)return;
     if(previewActive)clear();else if(playing||previewBuffering)stop(false);
+    loading.reset();loading.fail("demo","Decoder error",e.message||"Browser memory may be exhausted.");
     status("Decoder error: "+(e.message||"Browser memory may be exhausted."));
     clearTimeout(timer);
     $("progress").hidden = $("cancel").hidden = true;
@@ -1124,11 +1137,12 @@ function armDecodeWatchdog(gen){
   timer=setTimeout(()=>{
     if(gen!==generation)return;
     ++generation;worker?.terminate();clear();
+    loading.fail("demo","Decoder stopped responding","Try a smaller demo.");
     status("Decoder stopped responding. Reload the page or try a smaller demo.");
     $("progress").hidden=$("cancel").hidden=true;
   },DEM_INACTIVITY_MS);
 }
-function decode(file, example=null,position=null) {
+function decode(file, example=null,position=null,bundle=null) {
   if (!file) return;
   exampleFetch?.abort();exampleFetch=null;
   if(!example&&new URL(location.href).searchParams.has("example"))clearExampleUrl();
@@ -1137,17 +1151,21 @@ function decode(file, example=null,position=null) {
     return;
   }
   const gen = ++generation;
-  clear();
+  clear();archiveBundle=bundle;
+  if(!example)localAuto3d={gen,ready:false,started:false};
+  loading.update("demo","read","Reading DEM",{loaded:0,total:file.size});
+  loading.update("assets","waiting","Waiting for recorded map");
+  loading.update("renderer","waiting","Waiting for map and view");
   demoInputBytes=file.size;demoMetadata.setFile(file);void bookmarks?.setFile(file,example);void recordingKey(file,example).then(key=>{if(generation===gen){photoRecordingKey=key;photoMode?.refreshPath();photoMode?.refreshGif();}}).catch(()=>{});
   if(example)examplePlan={example,gen,ready:false,started:false,position,autoplay:position?.autoplay!==false,assetController:new AbortController()};
   restart();
-  $("progress").removeAttribute("value");$("cancel").textContent="Cancel decoding";
+  $("progress").removeAttribute("value");setControl($("cancel"),"close","Cancel decoding");
   $("empty").textContent = "Decoding local demo…";
   $("progress").hidden = $("cancel").hidden = false;
   status("Reading " + file.name);
   armDecodeWatchdog(gen);
   try{worker.postMessage({kind:"load",file,preview:!example&&file.size>=16*1024*1024});}
-  catch(e){clearTimeout(timer);worker?.terminate();$("progress").hidden=$("cancel").hidden=true;status("Could not read DEM: "+String(e.message||e));}
+  catch(e){clearTimeout(timer);worker?.terminate();loading.reset();loading.fail("demo","Could not read DEM",String(e.message||e));$("progress").hidden=$("cancel").hidden=true;status("Could not read DEM: "+String(e.message||e));}
 
 }
 function receive(m) {
@@ -1155,10 +1173,10 @@ function receive(m) {
   if (m.kind === "progress") {
     armDecodeWatchdog(generation);
     if(m.phase==="reading"){
-      $("progress").max=m.total;$("progress").value=m.read;
+      loading.update("demo","read","Reading DEM",{loaded:m.read,total:m.total});
       status("Reading DEM · "+readableMiB(m.read)+" / "+readableMiB(m.total));
     }else{
-      $("progress").removeAttribute("value");
+      loading.update("demo",m.phase,m.phase==="preparing"?"Preparing playback data":"Decoding recorded samples",{detail:m.phase==="decoding"?Number(m.meta?.frames||0).toLocaleString()+" frames":""});
       status((m.phase==="preparing"?"Preparing playback data…":"Decoding "+Number(m.meta?.frames||0).toLocaleString()+" entity frames…")+(resolverPrefetch?" · "+$("assetResolverStatus").textContent:""));
       if(previewActive&&!previewBuffering)$("previewNotice").textContent="Preview · "+Number(m.meta?.frames||0).toLocaleString()+" frames decoded";
     }
@@ -1172,6 +1190,7 @@ function receive(m) {
       clearTimeout(timer);
       $("progress").hidden = $("cancel").hidden = true;
       $("empty").textContent = "Unable to decode demo.";
+      loading.reset();loading.fail("demo","Unable to decode demo",m.message);
       worker?.terminate();
     }
     status(m.message);
@@ -1191,7 +1210,7 @@ function receive(m) {
     const resume=upgrading&&previewBuffering;
     previewActive=partial;previewBuffering=false;
     $("previewNotice").hidden=!partial;$("previewNotice").textContent="Preview · decoding remaining demo";
-    if(!partial){clearTimeout(timer);$("progress").hidden=$("cancel").hidden=true;}
+    if(!partial){clearTimeout(timer);$("progress").hidden=$("cancel").hidden=true;loading.done("demo","Recording ready",Number(m.meta?.frames||0).toLocaleString()+" frames");}
     // Keep the original decoder clock for event/pose lookup and older links,
     // but present only the actual recorded Playback section to POV viewers.
     const rawStart=m.meta.start;
@@ -1225,7 +1244,7 @@ function receive(m) {
     $("prevRound").disabled = $("nextRound").disabled = !timeline.rounds.length;
     const sample=examplePlan?.example;
     if(sample&&sample.map!==meta.map){status("Public example map mismatch.");examplePlan.assetController.abort();examplePlan=null;}
-    time=upgrading?Math.max(meta.start,Math.min(meta.end,oldTime)):sample&&examplePlan?Math.max(meta.start,Math.min(meta.end,Number.isFinite(examplePlan.position?.elapsed)?(examplePlan.position.playbackClock?meta.start:meta.rawStart)+examplePlan.position.elapsed:sample.startAt??meta.start)):meta.start;
+    time=upgrading?Math.max(meta.start,Math.min(meta.end,oldTime)):sample&&examplePlan?Math.max(meta.start,Math.min(meta.end,Number.isFinite(examplePlan.position?.elapsed)?(examplePlan.position.playbackClock?meta.start:meta.rawStart)+examplePlan.position.elapsed:sample.startAt??m.initialViewTime??meta.start)):Math.max(meta.start,Math.min(meta.end,m.initialViewTime??meta.start));
     if(upgrading)selected=oldSelected;
     else if(examplePlan)selected=meta.hltv?(examplePlan.position?.slot??sample.slot??0):(meta.localSlot??sample.slot??0);
     updateShareButton();
@@ -1322,9 +1341,9 @@ function receive(m) {
       void task.finally(()=>{
         if(gen!==generation||stockLoading!==task)return;
         stockLoading=null;
-        if(!previewActive&&resolverPrefetch&&!manualMap&&!mapBytes)void findMapResources(gen);
+        if(!previewActive&&!manualMap&&!mapBytes){if(resolverPrefetch)void findMapResources(gen);else if(archiveBundle)void loadStock(meta.map,gen);}
       });
-    }else if(!partial&&!manualMap&&!mapBytes&&!stockLoading&&!examplePlan)void findMapResources(generation);
+    }else if(!partial&&!manualMap&&!mapBytes&&!stockLoading&&!examplePlan){if(archiveBundle&&!resolverPrefetch)void loadStock(meta.map,generation);else void findMapResources(generation);}
     return;
   }
   if (m.kind === "map") {
@@ -1338,6 +1357,8 @@ function receive(m) {
     $("bulletMarks").disabled=!marks.available;
     $("bulletMarksHint").textContent=marks.available?marks.count.toLocaleString()+" estimated placements"+(Number.isFinite(marks.metalImpactCount)?" · "+marks.metalImpactCount.toLocaleString()+" estimated metal impacts":""):"Requires checksum-matching BSP";
     if(examplePlan&&examplePlan.gen===generation)examplePlan.ready=true;
+    if(localAuto3d?.gen===generation)localAuto3d.ready=true;
+    loading.done("assets","Map ready",matchMapCrc?"Geometry checksum matched":"Revision unverified");
     // The map-dependent visual state changed even when paused at the same time.
     frame=null;request();
     $("view3").disabled = !mapBytes;
@@ -1379,10 +1400,18 @@ function receive(m) {
         updateAudioListener();
         draw();
       }
-      startVisibleExample();
+      startVisibleExample();startVisibleLocal();
     }
     if (urgentFrame || requestedTime !== time) request();
   }
+}
+function startVisibleLocal(){
+  const plan=localAuto3d;
+  if(!plan||plan.gen!==generation||!plan.ready||plan.started||document.hidden||!frame||!mapBytes)return;
+  plan.started=true;
+  // The target time was chosen from stored samples at initial decode. Never
+  // seek again when map/renderer readiness arrives: the user may have moved.
+  void open3d();
 }
 // A fetched example may finish while its tab is hidden. Retain the data,
 // but avoid creating a GPU renderer or starting playback until it is visible.
@@ -1395,6 +1424,14 @@ function startVisibleExample(){
     if(innerWidth<800&&!document.hidden)$("viewer").scrollIntoView({block:"start",behavior:"instant"});
   }});
 }
+function localBundleCandidate(){
+  if(!archiveBundle||!meta||previewActive&&!meta.mapCrc)return null;
+  try{
+    const result=resolveMapPackage(archiveBundle.entries,{...resolverOptions(),source:{provider:"Demo archive"}});
+    if(result){archiveBundle=null;return result;}
+  }catch(e){console.warn("Bundled map omitted:",String(e.message||e));}
+  archiveBundle=null;return null;
+}
 function resolverOptions(){
   return {game:meta?.gameDir||"cstrike",map:meta?.map,expectedCrc:meta?.mapCrc,
     requiredPaths:resolverPaths,availablePaths:Object.keys(stockManifest?.files||{})};
@@ -1402,6 +1439,7 @@ function resolverOptions(){
 function resolverStatus(text,top=true){$("assetResolverStatus").textContent=text;if(top&&!previewActive)status(text);}
 async function applyResolvedMap(result,gen,manual=false){
   if(gen!==generation)return;
+  loading.update("assets","verify","Preparing map geometry and textures");
   const controller=resolverController;
   // Retain approved stock assets for dependencies absent from this package.
   const baseline=stockManifest||{files:{},maps:{}},files={...baseline.files};
@@ -1409,14 +1447,16 @@ async function applyResolvedMap(result,gen,manual=false){
   const mergedManifest={...baseline,files,resolvedFiles:result.files};
   const wadFiles=[...result.files].filter(([p,b])=>p.endsWith(".wad")&&p!=="wads/decals.wad"&&b.length>=12&&String.fromCharCode(...b.subarray(0,4))==="WAD3").map(([,b])=>b);
   let wadTotal=wadFiles.reduce((n,b)=>n+b.byteLength,0);
+  const wadFetch=createTransferMeter(({loaded,total,files})=>{if(gen===generation&&controller===resolverController&&!controller?.signal.aborted)loading.update("assets","wad","Downloading referenced WAD textures",{loaded,total,detail:files>1?files+" files":""});});
   for(const path of (result.dependencies||[]).filter(p=>p.endsWith(".wad")&&!result.files.has(p)&&baseline.files[p]?.bytes).slice(0,12)){
     const expected=baseline.files[path].bytes;
     if(!Number.isSafeInteger(expected)||expected<12||wadTotal+expected>64*1024*1024)continue;
-    try{const response=await fetch(assetRoot+path,{signal:controller?.signal});if(!response.ok)continue;
+    try{const response=await wadFetch(assetRoot+path,{signal:controller?.signal});if(!response.ok)continue;
       const bytes=new Uint8Array(await response.arrayBuffer());if(bytes.length===expected&&String.fromCharCode(...bytes.subarray(0,4))==="WAD3"){wadFiles.push(bytes);wadTotal+=bytes.length;}}
     catch{}
   }
   if(gen!==generation||controller!==resolverController||controller?.signal.aborted)return;
+  loading.update("assets","verify","Preparing map geometry and textures");
   const previous3d=mode3d;
   reset3d();
   mapManifest=mergedManifest;audio.setCatalog(mergedManifest);inspector.setCatalog(mergedManifest);
@@ -1431,7 +1471,7 @@ async function applyResolvedMap(result,gen,manual=false){
   worker.postMessage({kind:"map",bytes:bsp,source:"resolver"},[bsp]);
   if(previous3d){$("view3").disabled=false;void open3d();}
 }
-async function findMapResources(gen=generation,explicit=false){
+async function findMapResources(gen=generation,explicit=false,bundleCandidate=null){
   if(!meta||gen!==generation||manualMap&&!explicit||resolverController&&!resolverPrefetch)return;
   // A preview already has the server CRC on ordinary recordings. Download
   // immediately, but wait for the full recorded resource list before attaching.
@@ -1445,16 +1485,27 @@ async function findMapResources(gen=generation,explicit=false){
     const options=resolverOptions(), key=identity();
     const valid=()=>gen===generation&&resolverController===controller&&!controller.signal.aborted;
     $("assetResolverRetry").disabled=true;$("assetResolverSource").hidden=$("assetResolverMissing").hidden=true;
+    let meter=null;
+    const validProgress=()=>valid();
+    const progress=({phase,detail})=>{
+      if(!validProgress())return;
+      resolverStatus(detail);
+      loading.update("assets",phase,detail);
+      meter=phase==="download"?createTransferMeter(({loaded,total,files})=>{
+        if(validProgress())loading.update("assets",phase,detail,{loaded,total,detail:files>1?files+" files":""});
+      }):null;
+    };
     const promise=(async()=>{
+      if(bundleCandidate){progress({phase:"verify",detail:"Matching resources from demo archive"});return bundleCandidate;}
       if(!stockManifest){try{const manifest=await fetch(assetRoot+"manifest.json",{signal:controller.signal}).then(r=>r.ok?r.json():null);if(valid())stockManifest=manifest;}catch{}}
       if(!valid())return null;
-      return resolveMapAssets({...options,availablePaths:Object.keys(stockManifest?.files||{}),extractArchive:extractMapArchive,signal:controller.signal,onProgress:({detail})=>{if(valid())resolverStatus(detail);}});
+      return resolveMapAssets({...options,availablePaths:Object.keys(stockManifest?.files||{}),extractArchive:extractMapArchive,signal:controller.signal,onProgress:progress,fetchImpl:(url,options)=>meter?meter(url,options):fetch(url,options)});
     })();
     // The full decode may still be running when the download rejects.
     void promise.catch(()=>{});
     job=resolverPrefetch={key,controller,promise,consuming:false};
     void promise.then(result=>{
-      if(valid()&&previewActive&&result)resolverStatus("Map package ready · waiting for decoded resources",false);
+      if(valid()&&previewActive&&result){resolverStatus("Map package ready · waiting for decoded resources",false);loading.update("assets","waiting-decode","Map package downloaded; waiting for recording");}
     }).catch(()=>{});
   }
   if(previewActive||job.consuming)return;
@@ -1468,11 +1519,12 @@ async function findMapResources(gen=generation,explicit=false){
       // Reconcile the complete resource receipts without another network
       // request, and re-check the currently recorded geometry checksum.
       const result=resolveMapPackage([...prefetched.files].map(([path,bytes])=>({path,bytes})),{...resolverOptions(),source:prefetched.source});
-      if(result){result.fromCache=prefetched.fromCache;result.warnings=[...new Set([...result.warnings,...prefetched.warnings])];await applyResolvedMap(result,gen);return;}
+      if(result){result.fromCache=prefetched.fromCache;result.warnings=[...new Set([...result.warnings,...prefetched.warnings])];await applyResolvedMap(result,gen,result.source.provider==="Demo archive");return;}
     }
+    loading.fail("assets","No compatible map package","Import the original BSP or archive");loading.fail("renderer","2D view available","3D requires the map");
     resolverStatus("No compatible map package found. Import the original BSP or ZIP/RAR/7z.");
     const link=$("assetResolverSource");link.href="https://gamebanana.com/search?query="+encodeURIComponent(meta.map);link.textContent="Search GameBanana manually";link.hidden=false;
-  }catch(e){if(valid())resolverStatus("Map search unavailable. Import the original archive. "+String(e.message||e));}
+  }catch(e){if(valid()){loading.fail("assets","Map search unavailable",String(e.message||e));loading.fail("renderer","2D view available","3D requires the map");resolverStatus("Map search unavailable. Import the original archive. "+String(e.message||e));}}
   finally{if(valid()){$("assetResolverRetry").disabled=false;resolverController=null;resolverPrefetch=null;}}
 }
 $("assetResolverRetry").onclick=()=>void findMapResources(generation,true);
@@ -1482,16 +1534,17 @@ $("assetResolverArchive").onchange=async e=>{
   const valid=()=>gen===generation&&resolverController===controller&&!controller.signal.aborted;
   $("assetResolverRetry").disabled=true;
   try{if(file.size>64*1024*1024)throw Error("Archive exceeds 64 MiB.");
-    resolverStatus("Extracting local map archive…");const bytes=new Uint8Array(await file.arrayBuffer());if(!valid())return;
+    resolverStatus("Extracting local map archive…");loading.update("assets","extract","Extracting local map archive");const bytes=new Uint8Array(await file.arrayBuffer());if(!valid())return;
     const entries=await extractMapArchive(bytes,file.name,{signal:controller.signal});if(!valid())return;
     const result=resolveMapPackage(entries,{...resolverOptions(),source:{provider:"Local archive"}});
     if(!result)throw Error("Archive contains no BSP matching the recorded map and checksum.");
     await applyResolvedMap(result,gen,true);
-  }catch(err){if(valid())resolverStatus("Archive not loaded: "+String(err.message||err));}
+  }catch(err){if(valid()){loading.fail("assets","Map archive not loaded",String(err.message||err));resolverStatus("Archive not loaded: "+String(err.message||err));}}
   finally{if(valid()){$("assetResolverRetry").disabled=false;resolverController=null;}}
 };
 async function loadStock(name, gen) {
-  if (!/^[a-z0-9_-]+$/i.test(name)) return;
+  if (!/^[a-z0-9_-]+$/i.test(name)) {loading.fail("assets","Unknown map name");loading.fail("renderer","2D view available");return;}
+  loading.update("assets","catalog","Checking map resource catalog");
   try {
     const manifest = await fetch(assetRoot + "manifest.json").then((r) =>
       r.ok ? r.json() : Promise.reject(Error("catalog unavailable")),
@@ -1501,14 +1554,17 @@ async function loadStock(name, gen) {
     if(resolvedMap||manualMap)return;
     audio.setCatalog(manifest);inspector.setCatalog(manifest);
     mapManifest = manifest;
+    if(archiveBundle&&previewActive&&!meta.mapCrc){loading.update("assets","waiting-decode","Waiting for recorded map checksum");return;}
+    const bundle=localBundleCandidate();if(bundle){await findMapResources(gen,false,bundle);return;}
     const plan=examplePlan,example=plan?.example;
     if(example?.bsp&&example.map===name&&plan.gen===gen){
-      status("Loading public example map…");
+      status("Loading public example map…");loading.update("assets","download","Downloading public map assets");
       const signal=plan.assetController.signal;
+      const fetcher=createTransferMeter(({loaded,total,files})=>{if(gen===generation&&examplePlan===plan)loading.update("assets","download","Downloading public map assets",{loaded,total,detail:files>1?files+" files":""});});
       const [bytes,sky,wads]=await Promise.all([
-        fetchPinned(example.bsp,{signal}),
-        Promise.all((example.sky||[]).map(file=>fetchPinned(file,{signal}))).catch(()=>null),
-        Promise.all((example.wads||[]).map(file=>fetchPinned(file,{signal})))
+        fetchPinned(example.bsp,{signal,fetcher}),
+        Promise.all((example.sky||[]).map(file=>fetchPinned(file,{signal,fetcher}))).catch(()=>null),
+        Promise.all((example.wads||[]).map(file=>fetchPinned(file,{signal,fetcher})))
       ]);
       if(gen!==generation||manualMap||examplePlan!==plan)return;
       mapBytes=bytes.buffer.slice(0);exampleSky=sky?.length===6?sky:null;
@@ -1522,7 +1578,9 @@ async function loadStock(name, gen) {
       }
       return;
     }
-    const bytes = await fetch(assetRoot + map.bsp).then((r) =>
+    loading.update("assets","download","Downloading stock BSP");
+    const fetcher=createTransferMeter(({loaded,total})=>{if(gen===generation&&!manualMap&&!resolvedMap)loading.update("assets","download","Downloading stock BSP",{loaded,total:total||map.bytes});});
+    const bytes = await fetcher(assetRoot + map.bsp).then((r) =>
       r.ok ? r.arrayBuffer() : Promise.reject(Error("map unavailable")),
     );
     const hash = Array.from(
@@ -1538,7 +1596,7 @@ async function loadStock(name, gen) {
     worker.postMessage({ kind: "map", bytes, source: "stock" }, [bytes]);
   } catch (e) {
     if (gen === generation && !manualMap&&!resolvedMap) {
-      await findMapResources(gen);
+      const bundle=localBundleCandidate();await findMapResources(gen,false,bundle);
     }
   }
 }
@@ -2051,14 +2109,15 @@ async function openExample(example,position=null){
   ++generation;worker?.terminate();clearTimeout(timer);clear();
   const controller=new AbortController();exampleFetch=controller;
   stop();$("progress").hidden=$("cancel").hidden=false;
-  $("cancel").textContent="Cancel download";$("progress").max=example.demo.bytes;$("progress").value=0;
+  setControl($("cancel"),"close","Cancel download");$("progress").max=example.demo.bytes;$("progress").value=0;
   const link=examplePositionUrl(location.href,example.id,position||{});history.replaceState(null,"",link);
+  loading.update("demo","download","Downloading "+example.label,{loaded:0,total:example.demo.bytes});
   status("Downloading "+example.label+"…");
   let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},90000);
   try{
-    const bytes=await fetchExampleDemo(example.demo,{signal:controller.signal,onExtract:()=>{if(exampleFetch===controller){status("Unpacking "+example.label+"…");$("progress").removeAttribute("value");}},onProgress:(done,total)=>{
+    const bytes=await fetchExampleDemo(example.demo,{signal:controller.signal,onExtract:total=>{if(exampleFetch===controller){status("Unpacking "+example.label+"…");loading.update("demo","extract","Extracting example DEM",{loaded:0,total});}},onExtractProgress:(done,total)=>{if(exampleFetch===controller)loading.update("demo","extract","Extracting example DEM",{loaded:done,total});},onProgress:(done,total)=>{
       if(exampleFetch!==controller)return;
-      $("progress").value=done;
+      loading.update("demo","download","Downloading "+example.label,{loaded:done,total});
       status("Downloading "+example.label+" · "+Math.round(done/total*100)+"%");
     }});
     if(exampleFetch!==controller)return;
@@ -2068,7 +2127,7 @@ async function openExample(example,position=null){
     decode(new File([bytes],example.filename,{type:"application/octet-stream"}),example,position);
   }catch(e){
     if(exampleFetch!==controller)return;exampleFetch=null;
-    $("progress").hidden=$("cancel").hidden=true;
+    $("progress").hidden=$("cancel").hidden=true;loading.fail("demo","Example download failed",String(e.message||e));
     status(timedOut?"Public example download timed out. Try again.":e.name==="AbortError"?"Example download cancelled.":"Public example unavailable: "+e.message+". Use Open demo or try another example.");
   }finally{clearTimeout(timeout);}
 }
@@ -2099,7 +2158,53 @@ function installExamples(){
   const position=readExampleLink(location.search);
   if(position)void openExample(position.example,position);
 }
-$("demo").onchange = (e) => {const file=e.target.files[0];e.target.value="";decode(file);};
+function finishArchiveSelection(entry){
+  const job=archiveImport;if(!job||!entry||job.controller.signal.aborted)return;
+  const bundle=job.assets?.length?{entries:job.assets}:null;
+  // Release all other DEM members and the archive controller immediately.
+  archiveImport=null;if($("archiveDemoDialog").open)$("archiveDemoDialog").close();
+  decode(demoFromArchive(entry),null,null,bundle);
+}
+function cancelArchiveSelection(message="Archive opening cancelled."){
+  const job=archiveImport;if(!job)return;
+  job.controller.abort();archiveImport=null;
+  if($("archiveDemoDialog").open)$("archiveDemoDialog").close();
+  $("archiveDemoList").replaceChildren();$("cancel").hidden=true;loading.reset();status(message);
+  $("empty").textContent="Open a demo or archive to watch recorded players.";
+}
+$("archiveDemoOpen").onclick=()=>{const job=archiveImport;const entry=job?.demos?.[Number($("archiveDemoList").value)];if(entry)finishArchiveSelection(entry);};
+$("archiveDemoCancel").onclick=()=>cancelArchiveSelection();
+$("archiveDemoDialog").addEventListener("cancel",e=>{e.preventDefault();cancelArchiveSelection();});
+$("archiveDemoList").addEventListener("dblclick",()=>$("archiveDemoOpen").click());
+async function openReplayFile(file){
+  if(!file)return;const kind=replayFileKind(file.name);
+  if(kind==="demo"){decode(file);return;}
+  if(kind!=="archive"){status("Unsupported file. Open a GoldSrc DEM or ZIP, RAR, 7z, TAR, GZIP, BZIP2, XZ or Zstandard archive.");return;}
+  if(!file.size||file.size>MAX_REPLAY_ARCHIVE_BYTES){status("Archive exceeds the 256 MiB compressed limit. Open a DEM directly (up to 1 GiB).");return;}
+  exampleFetch?.abort();exampleFetch=null;++generation;worker?.terminate();clearTimeout(timer);clear();clearExampleUrl();
+  const controller=new AbortController(),job=archiveImport={controller,gen:generation};
+  const valid=()=>archiveImport===job&&generation===job.gen&&!controller.signal.aborted;
+  $("cancel").hidden=false;setControl($("cancel"),"close","Cancel archive");
+  $("empty").textContent="Opening local archive…";loading.update("demo","archive-read","Reading archive",{loaded:0,total:file.size});
+  status("Opening "+file.name);
+  try{
+    const entries=await extractReplayArchive(file,{signal:controller.signal,onProgress:p=>{
+      if(!valid())return;
+      const labels={read:"Reading archive",runtime:"Loading archive decoder",scan:"Scanning archive",extract:"Extracting archive members"};
+      loading.update("demo","archive-"+p.phase,labels[p.phase]||"Opening archive",{loaded:p.bytes,total:p.total,detail:p.members>0?p.members+" members":""});
+    }});
+    if(!valid())return;
+    const {demos,assets}=selectArchivedDemos(entries);
+    if(!demos.length)throw Error("No valid GoldSrc DEM found in this archive. Archived DEM limit: 256 MiB.");
+    job.assets=assets;job.demos=demos;
+    if(demos.length===1){finishArchiveSelection(demos[0]);return;}
+    loading.update("demo","choose","Choose a recording",{detail:demos.length+" DEM files"});
+    $("archiveDemoSummary").textContent=demos.length+" playable DEM files found. Choose one; matching map assets will be reused.";
+    $("archiveDemoList").replaceChildren(...demos.map((entry,i)=>new Option(entry.path+" · "+readableMiB(entry.bytes.length),String(i))));
+    $("archiveDemoList").selectedIndex=0;$("archiveDemoDialog").showModal();$("archiveDemoList").focus();
+  }catch(e){if(valid()){archiveImport=null;$("cancel").hidden=true;loading.fail("demo","Archive not opened",String(e.message||e));status("Archive not opened: "+String(e.message||e));$("empty").textContent="Open a demo or archive to watch recorded players.";}}
+}
+$("demo").onchange = (e) => {const file=e.target.files[0];e.target.value="";void openReplayFile(file);};
 $("bsp").onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -2111,7 +2216,7 @@ $("bsp").onchange = async (e) => {
     status("BSP exceeds 64 MiB.");
     return;
   }
-  resolverController?.abort();resolverController=null;resolverPrefetch=null;resolvedMap=null;$("assetResolverRetry").disabled=false;
+  resolverController?.abort();resolverController=null;resolverPrefetch=null;archiveBundle=null;resolvedMap=null;$("assetResolverRetry").disabled=false;loading.update("assets","local","Reading local BSP");
   const oldManifest = stockManifest||mapManifest;
   reset3d();
   mapManifest = oldManifest?.resolvedFiles?{...oldManifest,resolvedFiles:null,files:Object.fromEntries(Object.entries(oldManifest.files).filter(([p])=>!oldManifest.resolvedFiles.has(p)))}:oldManifest;
@@ -2185,6 +2290,7 @@ $("wad").onchange = async (e) => {
   else status("Local WAD loaded.");
 };
 $("view2").onclick = () => {
+  localAuto3d=null;rendererWaitingForFrame=null;loading.done("renderer","2D view selected");
   if(examplePlan){examplePlan.autoplay=false;if(!examplePlan.started)examplePlan.started=true;}
   if (preparing3d) {
     viewRequest++;
@@ -2194,7 +2300,7 @@ $("view2").onclick = () => {
   }
   setMode3d(false);
 };
-$("view3").onclick = open3d;
+$("view3").onclick = ()=>{localAuto3d=null;void open3d();};
 for (const id of ["gamma3d", "brightness3d", "visibility3d", "shadowLift3d"])
   $(id).oninput = () => {
     $("gammaValue").value = Number($("gamma3d").value).toFixed(1);
@@ -2209,14 +2315,15 @@ for (const id of ["gamma3d", "brightness3d", "visibility3d", "shadowLift3d"])
 $("freeCameraToggle").onclick=toggleFreeCamera;
 $("chase").onclick=cycleCamera;
 $("cancel").onclick = () => {
-  if(exampleFetch){exampleFetch.abort();exampleFetch=null;$("progress").hidden=$("cancel").hidden=true;clearExampleUrl();status("Example download cancelled.");return;}
+  if(archiveImport){cancelArchiveSelection();return;}
+  if(exampleFetch){exampleFetch.abort();exampleFetch=null;$("progress").hidden=$("cancel").hidden=true;clearExampleUrl();loading.reset();status("Example download cancelled.");return;}
   ++generation;
   worker?.terminate();
   clearTimeout(timer);
   clear();
   $("progress").hidden = $("cancel").hidden = true;
   status("Decoding cancelled.");
-  $("empty").textContent = "Open a demo to watch recorded players.";
+  $("empty").textContent = "Open a demo or archive to watch recorded players.";
 };
 $("play").onclick = toggle;
 $("seek").oninput = (e) => seek(Number(e.target.value));
@@ -2667,7 +2774,7 @@ document.addEventListener("dragover", (e) => {
 document.addEventListener("drop", (e) => {
   e.preventDefault();
   const f = e.dataTransfer?.files[0];
-  if (f?.name.toLowerCase().endsWith(".dem")) decode(f);
+  if(f)void openReplayFile(f);
 });
 document.addEventListener("visibilitychange", () => {
   if(movementTechniqueMap(meta))worker?.postMessage({kind:"movementTechniqueVisibility",visible:!document.hidden});
@@ -2684,7 +2791,7 @@ document.addEventListener("visibilitychange", () => {
   // presenting it. One visible invalidation restores the exact still image.
   renderSize=null;if(frame){updateHUD();updateAudioListener();}draw();if(requestedTime!==time||!frame||urgentFrame)request();
   if(resume)toggle();
-  startVisibleExample();
+  startVisibleExample();startVisibleLocal();
 });
 const hoverReplay=$("viewer");
 hoverReplay.addEventListener("pointerover",e=>{
