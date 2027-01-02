@@ -1431,8 +1431,8 @@ async function applyResolvedMap(result,gen,manual=false){
   worker.postMessage({kind:"map",bytes:bsp,source:"resolver"},[bsp]);
   if(previous3d){$("view3").disabled=false;void open3d();}
 }
-async function findMapResources(gen=generation){
-  if(!meta||gen!==generation||manualMap||resolverController&&!resolverPrefetch)return;
+async function findMapResources(gen=generation,explicit=false){
+  if(!meta||gen!==generation||manualMap&&!explicit||resolverController&&!resolverPrefetch)return;
   // A preview already has the server CRC on ordinary recordings. Download
   // immediately, but wait for the full recorded resource list before attaching.
   // Never speculate on an unknown CRC while the decoder is still running.
@@ -1446,7 +1446,7 @@ async function findMapResources(gen=generation){
     const valid=()=>gen===generation&&resolverController===controller&&!controller.signal.aborted;
     $("assetResolverRetry").disabled=true;$("assetResolverSource").hidden=$("assetResolverMissing").hidden=true;
     const promise=(async()=>{
-      if(!stockManifest){try{stockManifest=await fetch(assetRoot+"manifest.json",{signal:controller.signal}).then(r=>r.ok?r.json():null);}catch{}}
+      if(!stockManifest){try{const manifest=await fetch(assetRoot+"manifest.json",{signal:controller.signal}).then(r=>r.ok?r.json():null);if(valid())stockManifest=manifest;}catch{}}
       if(!valid())return null;
       return resolveMapAssets({...options,availablePaths:Object.keys(stockManifest?.files||{}),extractArchive:extractMapArchive,signal:controller.signal,onProgress:({detail})=>{if(valid())resolverStatus(detail);}});
     })();
@@ -1475,7 +1475,7 @@ async function findMapResources(gen=generation){
   }catch(e){if(valid())resolverStatus("Map search unavailable. Import the original archive. "+String(e.message||e));}
   finally{if(valid()){$("assetResolverRetry").disabled=false;resolverController=null;resolverPrefetch=null;}}
 }
-$("assetResolverRetry").onclick=()=>void findMapResources();
+$("assetResolverRetry").onclick=()=>void findMapResources(generation,true);
 $("assetResolverArchive").onchange=async e=>{
   const file=e.target.files[0];e.target.value="";if(!file||!meta)return;
   const gen=generation;resolverController?.abort();resolverPrefetch=null;const controller=resolverController=new AbortController();
