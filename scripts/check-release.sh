@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-[[ "$(wc -c < "$repo/public/map-packages/kz_shrubhop_h.zip")" -eq 3170820 ]]
-printf '%s  %s\n' 1a4c20ce38644fd8a27f416a595229f568162585e195f16b00aef3820fcbc51d "$repo/public/map-packages/kz_shrubhop_h.zip" | sha256sum --check --status
+node --input-type=module - "$repo/public/map-packages/kz_shrubhop_h.zip" <<'NODE'
+import {readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
+const bytes=readFileSync(process.argv[2]);
+if(bytes.length!==3170820||createHash("sha256").update(bytes).digest("hex")!=="1a4c20ce38644fd8a27f416a595229f568162585e195f16b00aef3820fcbc51d")
+  throw Error("Verified KZ-Rush map package integrity check failed");
+NODE
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 "$repo/scripts/materialize-source.sh" "$tmp/source"
