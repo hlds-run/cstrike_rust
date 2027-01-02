@@ -49,3 +49,14 @@ test('pinned GitHub fallback resolves exact map and referenced package resources
      throw Error('Unexpected request: '+url);}});
  assert.equal(result.source.provider,'GitHub map archive');assert.ok(result.files.has('wads/test.wad'));assert(!paths.some(x=>x.includes('music')));
 });
+test('pinned GitHub media path still works if tree API is rate limited',async()=>{
+ const paths=[],response=value=>new Response(JSON.stringify(value));
+ const result=await resolveMapAssets({game:'cstrike',map:'test',expectedCrc:crc,extractArchive:async()=>[],availablePaths:['models/tree.mdl','gfx/env/testrt.tga','gfx/env/testbk.tga','gfx/env/testlf.tga','gfx/env/testft.tga','gfx/env/testup.tga','gfx/env/testdn.tga'],
+   fetchImpl:async url=>{paths.push(url);if(url.includes('Util/Search'))return response({_aRecords:[]});
+     if(url.startsWith('https://api.github.com/'))return new Response('',{status:403});
+     if(url.endsWith('/maps/test.bsp'))return new Response(bytes);
+     if(url.endsWith('/cstrike/test.wad'))return new Response(new Uint8Array([1,2,3]));
+     return new Response('',{status:404});}});
+ assert.equal(result.source.provider,'GitHub map archive');assert.ok(result.files.has('wads/test.wad'));assert.equal(result.missing.length,0);
+ assert(paths.some(x=>x.endsWith('/counter-strike/test/cstrike/maps/test.bsp')));
+});

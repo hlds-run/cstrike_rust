@@ -141,8 +141,13 @@ export async function resolveMapAssets({game='cstrike',map,expectedCrc,requiredP
     const trustedGitHub=url=>{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&['api.github.com','media.githubusercontent.com','raw.githubusercontent.com'].includes(u.hostname);}catch{return false;}};
     try{
       progress('search','Searching pinned public map archive');
-      const tree=JSON.parse(new TextDecoder().decode(await get(treeUrl,2*MiB,trustedGitHub)));
-      const candidates=(tree.tree||[]).filter(entry=>entry.type==='blob'&&typeof entry.path==='string'&&entry.path.toLowerCase().endsWith('/cstrike/maps/'+map+'.bsp'));
+      let tree=null;
+      try{tree=JSON.parse(new TextDecoder().decode(await get(treeUrl,2*MiB,trustedGitHub)));}catch(e){if(signal?.aborted)throw e;}
+      const candidates=(tree?.tree||[]).filter(entry=>entry.type==='blob'&&typeof entry.path==='string'&&entry.path.toLowerCase().endsWith('/cstrike/maps/'+map+'.bsp'));
+      // GitHub API is rate-limited independently of its public media service.
+      // The pinned repository uses this conventional package path; try it
+      // directly when the tree is unavailable, rather than needing credentials.
+      if(candidates.length===0&&!tree)candidates.push({path:'counter-strike/'+map+'/cstrike/maps/'+map+'.bsp'});
       if(candidates.length===1){
         const mapEntry=candidates[0],prefix=mapEntry.path.slice(0,-('maps/'+map+'.bsp').length),base='https://media.githubusercontent.com/media/'+repo+'/'+revision+'/';
         const download=async entry=>{const suffix=entry.path.split('/').map(encodeURIComponent).join('/');try{return await get(base+suffix,MAX_FILE,trustedGitHub);}catch(e){if(signal?.aborted)throw e;return get('https://raw.githubusercontent.com/'+repo+'/'+revision+'/'+suffix,MAX_FILE,trustedGitHub);}};
@@ -151,11 +156,22 @@ export async function resolveMapAssets({game='cstrike',map,expectedCrc,requiredP
         const source={provider:'GitHub map archive',url:'https://github.com/'+repo+'/tree/'+revision+'/'+prefix.split('/').filter(Boolean).map(encodeURIComponent).join('/'),archiveUrl:base+mapEntry.path.split('/').map(encodeURIComponent).join('/')};
         const initial=resolveMapPackage([{path:'maps/'+map+'.bsp',bytes:bsp}],{...options,source});
         if(initial){
-          const entries=[{path:'maps/'+map+'.bsp',bytes:bsp}],needed=new Set(initial.dependencies);
-          let total=bsp.length;const matching=(tree.tree||[]).filter(e=>e.type==='blob'&&typeof e.path==='string'&&e.path.startsWith(prefix)&&e.path!==mapEntry.path).map(e=>({entry:e,path:normalizeGoldSrcPath(e.path.slice(prefix.length))})).filter(e=>e.path&&(needed.has(e.path)||/^(?:wads|models|sprites|gfx|overviews)\//.test(e.path)||e.path==='maps/'+map+'.res')).sort((a,b)=>Number(needed.has(b.path))-Number(needed.has(a.path))).slice(0,128);
+          const entries=[{path:'maps/'+map+'.bsp',bytes:bsp}];let total=bsp.length,needed=new Set(initial.dependencies),available=new Set(availablePaths.map(normalizeGoldSrcPath).filter(Boolean));
+          let matching=[];
+          if(tree){
+            matching=(tree.tree||[]).filter(e=>e.type==='blob'&&typeof e.path==='string'&&e.path.startsWith(prefix)&&e.path!==mapEntry.path).map(e=>({entry:e,path:normalizeGoldSrcPath(e.path.slice(prefix.length))})).filter(e=>e.path&&(needed.has(e.path)||/^(?:wads|models|sprites|gfx|overviews)\//.test(e.path)||e.path==='maps/'+map+'.res')).sort((a,b)=>Number(needed.has(b.path))-Number(needed.has(a.path))).slice(0,128);
+          }else{
+            // Without a listing only fetch explicit map/resource references.
+            const resPath='maps/'+map+'.res';
+            try{const res=await download({path:prefix+resPath});if(res.length<=MiB){entries.push({path:resPath,bytes:res});total+=res.length;needed=new Set(resolveMapPackage(entries,{...options,source}).dependencies);}}catch(e){if(signal?.aborted)throw e;}
+            matching=[...needed].filter(p=>p!==initial.mapPath&&!available.has(p)).slice(0,48).map(path=>({entry:{path:prefix+path},path}));
+          }
           for(let offset=0;offset<matching.length&&total<MAX_TOTAL;offset+=4){
             signal?.throwIfAborted();await Promise.all(matching.slice(offset,offset+4).map(async ({entry,path})=>{
-              try{const bytes=await download(entry);if(total+bytes.length<=MAX_TOTAL){entries.push({path,bytes});total+=bytes.length;}}catch(e){if(signal?.aborted)throw e;warnings.push('Unavailable resource: '+path);}
+              try{
+                let bytes;try{bytes=await download(entry);}catch(e){if(signal?.aborted)throw e;if(tree||!path.startsWith('wads/'))throw e;bytes=await download({path:prefix+path.slice(5)});}
+                if(total+bytes.length<=MAX_TOTAL){entries.push({path,bytes});total+=bytes.length;}
+              }catch(e){if(signal?.aborted)throw e;warnings.push('Unavailable resource: '+path);}
             }));
           }
           progress('verify','Checking BSP geometry and packaged assets');
