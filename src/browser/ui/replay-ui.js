@@ -156,7 +156,7 @@ export function installReplayControls() {
   ])
     setControl($(id)?.querySelector("summary"), iconName, label);
   for (const [id, name, label] of [
-    ["demo", "open", "Open DEM demo"],
+    ["demo", "open", "Open DEM demo or archive"],
     ["bsp", "map", "Add BSP map"],
     ["wad", "texture", "Add WAD textures"],
   ]) {

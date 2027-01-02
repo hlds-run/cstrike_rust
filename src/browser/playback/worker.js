@@ -9,7 +9,7 @@ import {overviewDetails} from "../radar/replay-overview-details.js";
 import {stepTime} from "./replay-time.js";
 import init, { Replay, DemoInput, map_geometry_with_samples } from "./pkg/cstrike_web.js";
 import {collectPlantEvidence} from "../hud/replay-hud.js";
-import {uploadDemo} from "./replay-upload.js";
+import {uploadDemo,initialReplayTime} from "./replay-upload.js";
 import {ProtocolFieldIndex} from "../review/replay-protocol-fields.js";
 const movementFog=new MovementFogIndex(),jumpWindows=new JumpWindowIndex();
 let jumpEnd=null,jumpStart=null;
@@ -106,7 +106,7 @@ self.onmessage = async ({ data: m }) => {
       decoding=true;previewEnd=null;wantsMorePreview=false;
       let complete=false,previewSent=false,nextProgress=0,nextPreview=0;
       const gameDir=(await readDemoFileMetadata(m.file||new Blob([m.bytes])))?.header?.gameDir||null;
-      const plantCache=new Map();
+      const plantCache=new Map();let initialViewTime=null;
       const resolverPaths=()=>{const paths=new Set();try{
         if(typeof decoder.resource_receipt!=="function")return [];
         for(let index=0;index<4;index++){
@@ -120,7 +120,7 @@ self.onmessage = async ({ data: m }) => {
       }catch{}return [...paths];};
 
       const snapshot=(kind,meta)=>{jumpWindows.clear();jumpEnd=meta.end;jumpStart=meta.playbackStart??meta.start;const events=JSON.parse(decoder.events()),clientEvents=JSON.parse(decoder.client_events());if(kind==="loaded"&&meta.hltv){recoilIndex=null;recoilClientEvents=clientEvents;recoilHudEvents=events;recoilHltv=true;}return {
-        kind,meta:{...meta,gameDir},resolverPaths:kind==="loaded"?resolverPaths():[],events,localHudEvents:JSON.parse(decoder.local_hud_events()),
+        kind,meta:{...meta,gameDir},initialViewTime:initialViewTime??(initialViewTime=initialReplayTime(decoder,meta)),resolverPaths:kind==="loaded"?resolverPaths():[],events,localHudEvents:JSON.parse(decoder.local_hud_events()),
         displayMessages:JSON.parse(decoder.display_messages()),
         plantEvidence:collectPlantEvidence(events,t=>JSON.parse(decoder.frame(Math.max(meta.start,t))),plantCache),
         sounds:JSON.parse(decoder.sound_events()),clientEvents,

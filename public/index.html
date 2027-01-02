@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <title>Replay Lab | HLDS.run</title>
-    <link rel="stylesheet" href="./releases/21613f039dcd9c6d7b2777b0/style.css" />
+    <link rel="stylesheet" href="./releases/add9602e1a9ca21ee72ab323/style.css" />
   </head>
   <body>
     <main id="replayMain" data-replay-ready="false">
@@ -22,13 +22,22 @@
       </header>
       <section class="import">
         <label class="file"
-          ><span>Open demo</span
-          ><input id="demo" type="file" accept=".dem" /></label
+          ><span>Open demo or archive</span
+          ><input id="demo" type="file" accept=".dem,.zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.tbz,.tbz2,.txz,.xz,.tzst,.zst,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed,application/x-7z-compressed,application/x-tar,application/x-compressed-tar,application/gzip,application/x-gzip,application/x-bzip2,application/x-xz,application/zstd,application/x-zstd" /></label
         ><button id="cancel" hidden>Cancel decoding</button
         ><span id="status" role="status"
-          >Drop a protocol 5 / 48 DEM to start.</span
-        ><progress id="progress" hidden></progress>
+          >Drop a DEM or archive (ZIP, RAR, 7z, TAR…) to start.</span>
       </section>
+      <section id="loadingStages" class="loading-stages" hidden aria-label="Replay loading progress">
+        <article class="loading-stage" data-load-stage="demo" hidden><div><strong>Recording</strong><small data-load-detail></small></div><span data-load-label></span><progress id="progress" aria-label="Recording progress" hidden></progress></article>
+        <article class="loading-stage" data-load-stage="assets" hidden><div><strong>Map assets</strong><small data-load-detail></small></div><span data-load-label></span><progress aria-label="Map asset progress" hidden></progress></article>
+        <article class="loading-stage" data-load-stage="renderer" hidden><div><strong>3D preview</strong><small data-load-detail></small></div><span data-load-label></span><progress aria-label="3D preview progress" hidden></progress></article>
+      </section>
+      <dialog id="archiveDemoDialog" class="share-dialog archive-demo-dialog" aria-labelledby="archiveDemoTitle">
+        <h3 id="archiveDemoTitle">Choose a recording</h3><p id="archiveDemoSummary"></p>
+        <label for="archiveDemoList">DEM files in this archive</label><select id="archiveDemoList" size="5" aria-label="Archived demo"></select>
+        <div class="protocol-pagination"><button id="archiveDemoCancel" type="button">Cancel</button><button id="archiveDemoOpen" type="button">Open demo</button></div>
+      </dialog>
       <section class="examples" id="examplesSection" data-expanded="true" aria-label="Public demo examples">
         <div class="examples-heading"><strong>Try an example</strong><small id="examplesCount">Public recordings</small><button id="examplesToggle" type="button" aria-expanded="true" aria-controls="examplesList">Hide examples</button></div>
         <div class="examples-filter"><input type="search" id="examplesFilter" aria-label="Filter demo examples" placeholder="Find a map or mode (HLTV, POV, KZ)" autocomplete="off"></div>
@@ -106,7 +115,7 @@
           </section>
           <div id="recordedHudText" class="recorded-hud-text" aria-label="Recorded HUD messages" hidden></div>
           <div id="shortcutToast" class="shortcut-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-          <div id="empty">Open a demo to watch recorded players.</div>
+          <div id="empty">Open a demo or archive to watch recorded players.</div>
         </div>
         <div class="spectator-deck" aria-label="Observer player panels">
             <div id="observedPlayer" hidden>
@@ -286,7 +295,7 @@
                 <div class="local-resources">
                   <button id="localResourcesToggle" aria-expanded="false" aria-controls="localMapResources" aria-label="Local map resources">Local map resources</button>
                   <div class="local-resource-buttons" id="localMapResources" hidden>
-                    <small id="assetResolverStatus" role="status">Custom map packages are searched automatically.</small><a id="assetResolverSource" target="_blank" rel="noopener noreferrer" hidden>Map source</a><button type="button" id="assetResolverRetry" disabled>Find map resources</button><label class="file secondary"><span>Import map archive</span><input id="assetResolverArchive" type="file" accept=".zip,.rar,.7z,.tar,.gz,.bz2" disabled /></label><small id="assetResolverMissing" class="muted" hidden></small><label class="file secondary"><span>Add BSP map</span><input id="bsp" type="file" accept=".bsp" /></label>
+                    <small id="assetResolverStatus" role="status">Custom map packages are searched automatically.</small><a id="assetResolverSource" target="_blank" rel="noopener noreferrer" hidden>Map source</a><button type="button" id="assetResolverRetry" disabled>Find map resources</button><label class="file secondary"><span>Import map archive</span><input id="assetResolverArchive" type="file" accept=".zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.tbz,.tbz2,.txz,.xz,.tzst,.zst,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed,application/x-7z-compressed,application/x-tar,application/x-compressed-tar,application/gzip,application/x-gzip,application/x-bzip2,application/x-xz,application/zstd,application/x-zstd" disabled /></label><small id="assetResolverMissing" class="muted" hidden></small><label class="file secondary"><span>Add BSP map</span><input id="bsp" type="file" accept=".bsp" /></label>
                     <label class="file secondary"><span>Add WAD</span><input id="wad" type="file" accept=".wad" /></label>
                     <div class="spray-import">
                       <small id="sprayStatus">No DEM loaded.</small>
@@ -446,6 +455,6 @@
         game assets are bundled.
       </footer>
     </main>
-    <script type="module" src="./releases/21613f039dcd9c6d7b2777b0/app.js"></script>
+    <script type="module" src="./releases/add9602e1a9ca21ee72ab323/app.js"></script>
   </body>
 </html>

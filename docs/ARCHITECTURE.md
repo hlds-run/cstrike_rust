@@ -46,7 +46,31 @@ presentation and label derived information.
 
 Replay Lab automatically looks for unknown map packages in GameBanana through its public API. The browser only requests files via the known provider, accepts archives within size limits, skips flagged submissions, and filters executable/unrecognized assets. For verified Tuscan and Mirage revisions, a SHA-256-pinned public GameBanana CDN endpoint avoids the intermediate redirect lacking CORS; failure falls back to normal search. A pinned public GitHub map archive supplies direct-download map packages where available; one checksum-pinned community BSP fallback is available from Internet Archive. The stock catalog and explicit local map packages remain available; no proxy or backend receives uploaded demos. If a provider disallows browser access or lacks the map, use Local map resources → Import map archive.
 
-Archive extraction uses the same Go/WASM decoder as [GoldSrc Asset Studio](https://github.com/hlds-run/docs/tree/b5dd024c8ac352f58410dd8acc8a35cc2e8606ba/tools/maparchive), in a disposable worker. Runtime script and compressed WASM are checked against SHA-256 pins in `replay-map-archive-worker.js`; the [runtime license notices](https://hlds-run.github.io/docs/map-archive-runtime/v1/NOTICE.txt) apply. Update those pins only after verifying a new Studio runtime. Missing resources are reported, not invented; the existing renderer/decoder can only display or play resource types and recorded effect identifiers it supports. Original FastDL URLs in untrusted recordings are never contacted automatically.
+Archive extraction uses the same Go/WASM decoder as [GoldSrc Asset Studio](https://github.com/hlds-run/docs/tree/b5dd024c8ac352f58410dd8acc8a35cc2e8606ba/tools/maparchive), in a disposable worker. Versioned runtime script and compressed WASM are checked against SHA-256 pins in `replay-map-archive-worker.js`; the [runtime license notices](https://hlds-run.github.io/docs/map-archive-runtime/v2/NOTICE.txt) apply. Update those pins only after verifying a new Studio runtime. Missing resources are reported, not invented; the existing renderer/decoder can only display or play resource types and recorded effect identifiers it supports. Original FastDL URLs in untrusted recordings are never contacted automatically.
+
+## Direct demo archives
+
+The normal Open control and drag/drop accept DEM, ZIP, RAR, 7z, TAR, GZIP,
+BZIP2, XZ and Zstandard (including compressed TAR and standalone compressed
+DEM). A disposable v2 archive worker reads the local File without copying it
+on the UI thread, returns only validated DEMs and map resources, and can be
+terminated on cancellation. The current archive budget is 256 MiB compressed,
+256 MiB per extracted DEM and 384 MiB total returned; an uncompressed DEM
+opened directly retains the 1 GiB limit. One valid DEM opens automatically;
+for several, the native dialog selects one. A bundled BSP is used only
+when its filename and available recorded geometry CRC match; otherwise
+normal stock and public resolution remain in effect. Archive contents are
+never uploaded as part of this flow.
+
+The loading panel shows recording, map assets and 3D preparation independently.
+Streaming transfers report measured bytes and estimates only when a reliable
+denominator exists; decoding without a known total is indeterminate and
+reports actual processed frames. The first local 3D preview uses an early
+stored sample (approximately sample 20) without seeking over an explicit
+link or a position the user has chosen. The original, attributed
+`kz_shrubhop_h.zip` community map package is available under
+[`public/map-packages`](../public/map-packages/README.md), pinned by SHA-256
+and GoldSrc geometry CRC.
 
 ## Data flow
 

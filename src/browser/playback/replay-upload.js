@@ -23,3 +23,23 @@ export async function uploadDemo(file,Input,onProgress=()=>{}){
     return complete.finish();
   }finally{input?.free();}
 }
+
+// Prefer an early actual stored sample rather than the sign-on or frame zero.
+export function initialReplayTime(instance,meta){
+  const start=!meta.hltv&&Number.isFinite(meta.playbackStart)&&meta.playbackStart>=meta.start&&meta.playbackStart<meta.end?meta.playbackStart:meta.start;
+  const vec=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+  const hasView=f=>!!(f.pov&&vec(f.pov.origin)&&vec(f.pov.angles)||(f.players||[]).some(p=>vec(p.origin)&&vec(p.angles)&&p.solid!==0));
+  try{
+    const first=JSON.parse(instance.frame(start)); // also builds the exact stored frame index
+    let at=start,preferred=start;
+    for(let i=1;i<=80;i++){
+      const next=instance.adjacent_frame_time(at,1);
+      if(!Number.isFinite(next)||next<=at||next>meta.end)break;at=next;
+      if(i<=20)preferred=at;
+      if(i>=20&&(i===20||i%8===0)&&hasView(JSON.parse(instance.frame(at))))return at;
+    }
+    if(hasView(JSON.parse(instance.frame(preferred))))return preferred;
+    if(hasView(first))return start;
+    return preferred;
+  }catch{return start;}
+}

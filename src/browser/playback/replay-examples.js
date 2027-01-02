@@ -136,16 +136,16 @@ export async function fetchPinned(file,{signal,onProgress=()=>{},fetcher=fetch}=
 // not unpack arbitrary archive paths or other entries (no filesystem writes).
 // Archive bytes must pass SHA-256 before the member is inflated; size is
 // bounded while reading and the resulting DEM is independently hashed.
-export async function fetchExampleDemo(file,{signal,onProgress=()=>{},fetcher=fetch,onExtract=()=>{}}={}){
+export async function fetchExampleDemo(file,{signal,onProgress=()=>{},fetcher=fetch,onExtract=()=>{},onExtractProgress=()=>{}}={}){
   const archive=await fetchPinned(file,{signal,onProgress,fetcher});
   const e=file.entry;if(!e)return archive;
   if(![e.offset,e.packedBytes,e.bytes].every(Number.isSafeInteger)||e.offset<0||e.packedBytes<1||e.bytes<1||e.bytes>1024*1024*1024||e.offset+e.packedBytes>archive.length||![0,8].includes(e.method)||!/^([a-f0-9]{64})$/.test(e.sha256))throw Error("Invalid pinned ZIP member");
   if(signal?.aborted)throw new DOMException("Aborted","AbortError");
-  onExtract();
+  onExtract(e.bytes);onExtractProgress(0,e.bytes);
   const packed=archive.subarray(e.offset,e.offset+e.packedBytes),out=new Uint8Array(e.bytes);
   let reader=null,offset=0;
   try{
-    if(e.method===0){if(packed.length!==out.length)throw Error("Stored ZIP member length mismatch");out.set(packed);offset=packed.length;}
+    if(e.method===0){if(packed.length!==out.length)throw Error("Stored ZIP member length mismatch");out.set(packed);offset=packed.length;onExtractProgress(offset,e.bytes);}
     else{
       if(typeof DecompressionStream!=="function")throw Error("This browser cannot decompress ZIP examples");
       reader=new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
@@ -153,7 +153,7 @@ export async function fetchExampleDemo(file,{signal,onProgress=()=>{},fetcher=fe
         if(signal?.aborted){await reader.cancel();throw new DOMException("Aborted","AbortError");}
         const {done,value}=await reader.read();if(done)break;
         if(offset+value.length>out.length){await reader.cancel();throw Error("ZIP member exceeds expected size");}
-        out.set(value,offset);offset+=value.length;
+        out.set(value,offset);offset+=value.length;onExtractProgress(offset,e.bytes);
       }
     }
   }finally{reader?.releaseLock();}
