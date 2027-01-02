@@ -60,3 +60,22 @@ test('pinned GitHub media path still works if tree API is rate limited',async()=
  assert.equal(result.source.provider,'GitHub map archive');assert.ok(result.files.has('wads/test.wad'));assert.equal(result.missing.length,0);
  assert(paths.some(x=>x.endsWith('/counter-strike/test/cstrike/maps/test.bsp')));
 });
+test('verified CDN package is selected only for its recorded CRC and corrupt bytes fall back',async()=>{
+ const paths=[], empty=()=>new Response(JSON.stringify({_aRecords:[]}));
+ let extracted=false;
+ const fetchImpl=async url=>{
+  paths.push(url);
+  if(url.includes('filecache39.gamebanana.com'))return new Response(new Uint8Array(4366316));
+  if(url.includes('Util/Search'))return empty();
+  if(url.includes('api.github.com'))return new Response(JSON.stringify({tree:[]}));
+  return new Response('',{status:404});
+ };
+ const opts={game:'cstrike',map:'de_tuscan',expectedCrc:4256015598,extractArchive:async()=>{extracted=true;return [];},fetchImpl};
+ assert.equal(await resolveMapAssets(opts),null);
+ assert.equal(paths[0],'https://filecache39.gamebanana.com/mods/de_tuscan_3.zip');
+ assert(paths.some(u=>u.includes('Util/Search')));
+ assert.equal(extracted,false);
+ paths.length=0;
+ assert.equal(await resolveMapAssets({...opts,expectedCrc:123}),null);
+ assert(!paths.some(u=>u.includes('filecache39')));
+});
