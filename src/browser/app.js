@@ -72,7 +72,7 @@ import {
 const $ = (id) => document.getElementById(id),
   canvas = $("canvas");
 installReplayControls();
-let resolverController=null, resolverPaths=[], resolvedMap=null, stockManifest=null;
+let resolverController=null, resolverPaths=[], resolvedMap=null, stockManifest=null, resolverPrefetch=null, stockLoading=null;
 let photoMode=null,gifCapture=null,gifFramePending=null,gifFrameSerial=0,photoPathEnd=null,photoRecordingKey=null;
 function receiveGifFrame(m){
  const p=gifFramePending;if(!p||p.id!==m.request)return;
@@ -1046,7 +1046,7 @@ function stop(present=true) {
   setControl($("play"), "play", "Play", "Space");
 }
 function clear() {
-  resolverController?.abort();resolverController=null;resolverPaths=[];resolvedMap=null;stockManifest=null;
+  resolverController?.abort();resolverController=null;resolverPrefetch=null;stockLoading=null;resolverPaths=[];resolvedMap=null;stockManifest=null;
   $("assetResolverStatus").textContent="Custom map packages are searched automatically.";$("assetResolverSource").hidden=$("assetResolverMissing").hidden=true;$("assetResolverRetry").disabled=$("assetResolverArchive").disabled=true;
   mapNavigator.reset();
   replayContextMenu?.close({restoreFocus:false});resetRosterDamage();
@@ -1159,7 +1159,7 @@ function receive(m) {
       status("Reading DEM · "+readableMiB(m.read)+" / "+readableMiB(m.total));
     }else{
       $("progress").removeAttribute("value");
-      status(m.phase==="preparing"?"Preparing playback data…":"Decoding "+Number(m.meta?.frames||0).toLocaleString()+" entity frames…");
+      status((m.phase==="preparing"?"Preparing playback data…":"Decoding "+Number(m.meta?.frames||0).toLocaleString()+" entity frames…")+(resolverPrefetch?" · "+$("assetResolverStatus").textContent:""));
       if(previewActive&&!previewBuffering)$("previewNotice").textContent="Preview · "+Number(m.meta?.frames||0).toLocaleString()+" frames decoded";
     }
     return;
@@ -1168,6 +1168,7 @@ function receive(m) {
     if (m.operation === "frame"||m.operation==="step") {pending=false;cancelFrameStep();if(playing||previewBuffering)stop(false);}
     if (m.operation === "load") {
       if(previewActive){clear();previewActive=false;}
+      else{resolverController?.abort();resolverController=null;resolverPrefetch=null;}
       clearTimeout(timer);
       $("progress").hidden = $("cancel").hidden = true;
       $("empty").textContent = "Unable to decode demo.";
@@ -1198,7 +1199,7 @@ function receive(m) {
     meta={...m.meta,rawStart,start};performancePanel?.refresh(true);
     if(!upgrading&&!meta.hltv)selected=meta.localSlot??0;
     if(!partial){inspector.load(m.inventory||[],meta,m.wireSummary);resolverPaths=m.resolverPaths||[];}
-    $("assetResolverRetry").disabled=partial;$("assetResolverArchive").disabled=false;
+    $("assetResolverRetry").disabled=partial||!!resolverController;$("assetResolverArchive").disabled=false;
     effectAssets = m.effectAssets || [];
     sprayInventory=m.sprayInventory||{count:0,hashes:[]};
     $("sprayStatus").textContent=spraySummary();
@@ -1314,8 +1315,16 @@ function receive(m) {
     }
     seek(time);
     if(!partial&&movementTechniqueMap(meta))worker?.postMessage({kind:"movementTechniqueScan",meta,resets:radarRoundStarts,messages:m.displayMessages||[],damage:events.filter(e=>e.kind==="damageReceived"&&e.slot===meta.localSlot&&e.healthTaken>0),visible:!document.hidden});
-    if(!upgrading)loadStock(meta.map, generation);
-    else if(!partial&&!manualMap&&!mapBytes&&!resolverController&&!examplePlan)void findMapResources(generation);
+    if(!upgrading){
+      const gen=generation;
+      const task=loadStock(meta.map,gen);
+      stockLoading=task;
+      void task.finally(()=>{
+        if(gen!==generation||stockLoading!==task)return;
+        stockLoading=null;
+        if(!previewActive&&resolverPrefetch&&!manualMap&&!mapBytes)void findMapResources(gen);
+      });
+    }else if(!partial&&!manualMap&&!mapBytes&&!stockLoading&&!examplePlan)void findMapResources(generation);
     return;
   }
   if (m.kind === "map") {
@@ -1390,7 +1399,7 @@ function resolverOptions(){
   return {game:meta?.gameDir||"cstrike",map:meta?.map,expectedCrc:meta?.mapCrc,
     requiredPaths:resolverPaths,availablePaths:Object.keys(stockManifest?.files||{})};
 }
-function resolverStatus(text,top=true){$("assetResolverStatus").textContent=text;if(top)status(text);}
+function resolverStatus(text,top=true){$("assetResolverStatus").textContent=text;if(top&&!previewActive)status(text);}
 async function applyResolvedMap(result,gen,manual=false){
   if(gen!==generation)return;
   const controller=resolverController;
@@ -1423,24 +1432,53 @@ async function applyResolvedMap(result,gen,manual=false){
   if(previous3d){$("view3").disabled=false;void open3d();}
 }
 async function findMapResources(gen=generation){
-  if(!meta||gen!==generation||previewActive)return;
-  resolverController?.abort();const controller=resolverController=new AbortController();
+  if(!meta||gen!==generation||manualMap||resolverController&&!resolverPrefetch)return;
+  // A preview already has the server CRC on ordinary recordings. Download
+  // immediately, but wait for the full recorded resource list before attaching.
+  // Never speculate on an unknown CRC while the decoder is still running.
+  const identity=()=>[meta?.gameDir||"cstrike",meta?.map,meta?.mapCrc>>>0].join("/");
+  if(previewActive&&!meta.mapCrc)return;
+  let job=resolverPrefetch;
+  if(!job||job.key!==identity()||job.controller.signal.aborted){
+    resolverController?.abort();
+    const controller=resolverController=new AbortController();
+    const options=resolverOptions(), key=identity();
+    const valid=()=>gen===generation&&resolverController===controller&&!controller.signal.aborted;
+    $("assetResolverRetry").disabled=true;$("assetResolverSource").hidden=$("assetResolverMissing").hidden=true;
+    const promise=(async()=>{
+      if(!stockManifest){try{stockManifest=await fetch(assetRoot+"manifest.json",{signal:controller.signal}).then(r=>r.ok?r.json():null);}catch{}}
+      if(!valid())return null;
+      return resolveMapAssets({...options,availablePaths:Object.keys(stockManifest?.files||{}),extractArchive:extractMapArchive,signal:controller.signal,onProgress:({detail})=>{if(valid())resolverStatus(detail);}});
+    })();
+    // The full decode may still be running when the download rejects.
+    void promise.catch(()=>{});
+    job=resolverPrefetch={key,controller,promise,consuming:false};
+    void promise.then(result=>{
+      if(valid()&&previewActive&&result)resolverStatus("Map package ready · waiting for decoded resources",false);
+    }).catch(()=>{});
+  }
+  if(previewActive||job.consuming)return;
+  job.consuming=true;
+  const {controller}=job;
   const valid=()=>gen===generation&&resolverController===controller&&!controller.signal.aborted;
-  $("assetResolverRetry").disabled=true;$("assetResolverSource").hidden=$("assetResolverMissing").hidden=true;
   try{
-    if(!stockManifest){try{stockManifest=await fetch(assetRoot+"manifest.json",{signal:controller.signal}).then(r=>r.ok?r.json():null);}catch{}if(!valid())return;}
-    const result=await resolveMapAssets({...resolverOptions(),extractArchive:extractMapArchive,signal:controller.signal,onProgress:({detail})=>{if(valid())resolverStatus(detail);}});
+    const prefetched=await job.promise;
     if(!valid())return;
-    if(result){await applyResolvedMap(result,gen);return;}
+    if(prefetched){
+      // Reconcile the complete resource receipts without another network
+      // request, and re-check the currently recorded geometry checksum.
+      const result=resolveMapPackage([...prefetched.files].map(([path,bytes])=>({path,bytes})),{...resolverOptions(),source:prefetched.source});
+      if(result){result.fromCache=prefetched.fromCache;result.warnings=[...new Set([...result.warnings,...prefetched.warnings])];await applyResolvedMap(result,gen);return;}
+    }
     resolverStatus("No compatible map package found. Import the original BSP or ZIP/RAR/7z.");
     const link=$("assetResolverSource");link.href="https://gamebanana.com/search?query="+encodeURIComponent(meta.map);link.textContent="Search GameBanana manually";link.hidden=false;
   }catch(e){if(valid())resolverStatus("Map search unavailable. Import the original archive. "+String(e.message||e));}
-  finally{if(valid()){$("assetResolverRetry").disabled=false;resolverController=null;}}
+  finally{if(valid()){$("assetResolverRetry").disabled=false;resolverController=null;resolverPrefetch=null;}}
 }
 $("assetResolverRetry").onclick=()=>void findMapResources();
 $("assetResolverArchive").onchange=async e=>{
   const file=e.target.files[0];e.target.value="";if(!file||!meta)return;
-  const gen=generation;resolverController?.abort();const controller=resolverController=new AbortController();
+  const gen=generation;resolverController?.abort();resolverPrefetch=null;const controller=resolverController=new AbortController();
   const valid=()=>gen===generation&&resolverController===controller&&!controller.signal.aborted;
   $("assetResolverRetry").disabled=true;
   try{if(file.size>64*1024*1024)throw Error("Archive exceeds 64 MiB.");
@@ -1480,8 +1518,7 @@ async function loadStock(name, gen) {
     const map = manifest.maps[name.toLowerCase()];
     if (!map || !/^maps\/[a-z0-9_-]+\.bsp$/i.test(map.bsp)) {
       if (gen === generation && !manualMap) {
-        if(previewActive)resolverStatus("Custom map · searching after decoding finishes.",false);
-        else await findMapResources(gen);
+        await findMapResources(gen);
       }
       return;
     }
@@ -1501,7 +1538,7 @@ async function loadStock(name, gen) {
     worker.postMessage({ kind: "map", bytes, source: "stock" }, [bytes]);
   } catch (e) {
     if (gen === generation && !manualMap&&!resolvedMap) {
-      if(!previewActive)await findMapResources(gen);else resolverStatus("Custom map · searching after decoding finishes.",false);
+      await findMapResources(gen);
     }
   }
 }
@@ -2074,7 +2111,7 @@ $("bsp").onchange = async (e) => {
     status("BSP exceeds 64 MiB.");
     return;
   }
-  resolverController?.abort();resolverController=null;resolvedMap=null;$("assetResolverRetry").disabled=false;
+  resolverController?.abort();resolverController=null;resolverPrefetch=null;resolvedMap=null;$("assetResolverRetry").disabled=false;
   const oldManifest = stockManifest||mapManifest;
   reset3d();
   mapManifest = oldManifest?.resolvedFiles?{...oldManifest,resolvedFiles:null,files:Object.fromEntries(Object.entries(oldManifest.files).filter(([p])=>!oldManifest.resolvedFiles.has(p)))}:oldManifest;
